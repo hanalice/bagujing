@@ -29,7 +29,7 @@ if ! flock -n 9; then
 fi
 
 if [ -n "$(git status --porcelain)" ]; then
-  echo "工作区不干净，拒绝无人值守运行。请先处理本地改动。"
+  automation_log_dirty_paths
   automation_record daily-fix-cron "" cron dirty_worktree 1 "" ""
   exit 1
 fi

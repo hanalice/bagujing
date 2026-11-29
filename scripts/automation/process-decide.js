@@ -14,6 +14,7 @@ const COUNTED_KINDS = new Set(['daily-fix', 'weekly-scan', 'daily-fix-cron', 'we
 
 const REASON_TASK = {
   dirty_worktree: '无人值守因工作区不干净退出，收紧入口或清理步骤',
+  backlog_reconcile_failed: '队列表收回提交被钩子取消；必须还原暂存并发信，禁止留到次日变成 dirty_worktree',
   fetch_failed: 'git fetch 失败导致当日自动化没跑成',
   contract_missing: '任务缺少契约冻结仍被选中或扫描写入',
   qa_failed: '质量门禁连续不过，日修停在门禁',

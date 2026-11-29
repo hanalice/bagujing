@@ -135,8 +135,9 @@ flowchart TD
 
 - 配置：本机 `~/.config/bagujing/automation-notify.env` 或 `scripts/automation/automation-notify.env.local`（见 `automation-notify.env.example`，**勿提交密钥**）。
 - 试发：`./scripts/automation/send-notify-test.sh`。
-- 会发信的原因包括：`empty_queue`、`dirty_worktree`、`fetch_failed`、`pr_conflict` / `pr_unmerged`、`qa_failed`、`review_rejected`、`agent_auth`、`agent_unavailable`、`contract_missing`、`scan_rejected`、`split_rejected`、`secret_scan`、`commit_hook_failed`、`split_fallback_pr` / `split_fallback_failed`、`unknown`。
-- 邮件正文带**动态** `taskId`（不写死 F11 等编号）、当天 cron 日志路径、尾部摘录；「请你做的事」只展开**本次 reason**，避免把通用 QA 手册误当成本次原因。
+- 会发信的原因包括：`empty_queue`、`dirty_worktree`、`backlog_reconcile_failed`、`fetch_failed`、`pr_conflict` / `pr_unmerged`、`qa_failed`、`review_rejected`、`agent_auth`、`agent_unavailable`、`contract_missing`、`scan_rejected`、`split_rejected`、`secret_scan`、`commit_hook_failed`、`split_fallback_pr` / `split_fallback_failed`、`unknown`。
+- 邮件正文带**动态** `taskId`（不写死 F11 等编号）、当天 cron 日志路径、尾部摘录；「请你做的事」只展开**本次 reason**，避免把通用 QA 手册误当成本次原因。`dirty_worktree` 的日志须含 `❌ 脏路径`，邮件摘录认行首 `❌`。
+- 队列表收回（`reconcile-backlog.sh --commit`）若被钩子取消，必须 `git restore` 掉 `docs/backlog.md` 的暂存和工作区，并记 `backlog_reconcile_failed` 发信。禁止把半截暂存留到次日，让入口只报笼统的 `dirty_worktree`。
 - 提交钩子失败（密钥扫描等）记 `secret_scan` / `commit_hook_failed`，与 `qa_failed` 区分；拆条兜底取号优先分支名 / `.last-daily-fix-task` / 拆条时冻结的首个 auto，避免写回 done 后串到下一条。
 - **单测禁发真信**：`automation_record` 会触发通知；测码须 `AUTOMATION_NOTIFY_DISABLE=1`（见 UT-PROCESS-04），否则 pre-commit 跑单测会读本机 SMTP 误发夹具里的 `S14/qa_failed`。
 - **不发**：成功、`already_running`、用户取消、dry-run。
@@ -171,7 +172,7 @@ flowchart TD
 | 6 | 邮件防静默 | 已有 | 人几天不看才发现停摆 | 配好 SMTP；区分「要人」与「已自愈」 |
 | 7 | **流水线日志分析 → 自动出题** | 已登记 **F1**（`assist`） | 只有计数阈值，没有「读日志摘要 → 冻契约」 | 拆条 2/2 后落地：读 `automation-runs.ndjson` + cron 日志，只写 `process-backlog` 的 assist/待决 |
 | 8 | **业务审计 / 指标 → 调优先级或出题** | 已登记 **F2**（`assist`，S18 residual） | 线上 reason 飙升但 backlog 顺序不变 | 拆条 2/2 后落地：读 `ai_audit_logs`，只建议改优先级或开 assist；禁止盲改数字 |
-| 9 | 脏工作区自愈 | 缺口 | 连续多日 `dirty_worktree` 拒跑 | 邮件已有；可加「检测是哪一分支/哪类文件」到信里；自动 stash 风险高，默认不做 |
+| 9 | 脏工作区自愈 | 部分已有 | 无关改动仍拒跑（不自动 stash） | 收回提交失败已还原 `docs/backlog.md` 并发 `backlog_reconcile_failed`；其它脏路径只在日志写 `❌ 脏路径`，不自动 stash |
 | 10 | 鉴权 / fetch 自愈 | 缺口 | agent 或 gh 过期则整周停 | 邮件已有；文档写清续期步骤；不在仓库存长活 token |
 | 11 | 待决逾期落盘 | 已有（周扫） | 待决堆积 | 保持 7 天规则；拆条否决进待决后靠人改口径 |
 | 12 | 依赖漏洞月报 | 已有（独立工作流） | 与日修脱节 | 月报合入后**人**把要修的写进 backlog（扫描器不写队列） |

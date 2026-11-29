@@ -28,7 +28,8 @@ if git diff --quiet -- docs/backlog.md; then
   exit 0
 fi
 git add docs/backlog.md
-git commit -m "$(cat <<'EOF'
+# 钩子拒绝提交时 Git 不会取消暂存。必须还原，否则次日入口只看到 dirty_worktree。
+if ! git commit -m "$(cat <<'EOF'
 docs(backlog): 按完成记录收回队列表状态
 
 【问题现象 (Symptoms)】
@@ -40,5 +41,9 @@ docs(backlog): 按完成记录收回队列表状态
 【解决方案 (Solution)】
 - 用 backlog-reconcile 收回：done/split 胜出，完成记录把 todo 改回 done，同一 ID 只留一行。
 EOF
-)"
+)"; then
+  echo "❌ 队列表收回提交被钩子取消，还原 docs/backlog.md，避免留下暂存区。"
+  git restore --staged --worktree -- docs/backlog.md
+  exit 1
+fi
 echo "已提交队列表收回"

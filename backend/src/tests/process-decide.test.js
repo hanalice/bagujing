@@ -106,4 +106,44 @@ describe('process-decide', () => {
     assert.equal(row.prOpened, false);
     assert.equal(row.qaPassed, false);
   });
+
+  it('UT-PROCESS-05: 收回失败发信并还原暂存；脏路径写入 ❌ 行', () => {
+    const decided = decide({
+      runsText: runs([
+        'backlog_reconcile_failed',
+        'backlog_reconcile_failed',
+        'backlog_reconcile_failed',
+      ]),
+      backlog: TEMPLATE,
+      state: { reasons: {} },
+      threshold: 3,
+      limit: 20,
+      today: '2026-11-29',
+    });
+    assert.equal(decided.action, 'assist');
+    assert.match(decided.backlog, /\| P1 \| fix \| backlog_reconcile_failed \| assist \| todo \|/);
+    assert.match(decided.backlog, /必须还原暂存并发信/);
+
+    const scripts = path.resolve(import.meta.dirname, '../../../scripts/automation');
+    const reconcile = fs.readFileSync(path.join(scripts, 'reconcile-backlog.sh'), 'utf8');
+    assert.match(reconcile, /git restore --staged --worktree -- docs\/backlog\.md/);
+    const notify = fs.readFileSync(path.join(scripts, 'lib/notify-email.sh'), 'utf8');
+    assert.match(notify, /backlog_reconcile_failed\)/);
+
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dirty-paths-'));
+    const lib = path.join(scripts, 'lib/run-record.sh');
+    const result = spawnSync('bash', ['-c', `
+      set -euo pipefail
+      git init -q
+      echo x > a.txt
+      git add a.txt
+      PROJECT_ROOT=${JSON.stringify(root)}
+      AUTOMATION_NOTIFY_DISABLE=1
+      source ${JSON.stringify(lib)}
+      automation_notify_needed backlog_reconcile_failed
+      automation_log_dirty_paths
+    `], { cwd: root, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    assert.match(result.stdout, /❌ 脏路径：.*a\.txt/);
+  });
 });

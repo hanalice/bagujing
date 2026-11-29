@@ -30,6 +30,7 @@ const URL_USERINFO_RE = new RegExp(
 /** 常见 reason → 推荐动作一句（未知 reason 走通用建议）。 */
 const REASON_RECOMMENDATION = {
   dirty_worktree: '检查入口清场或收紧脏工作区退出策略，勿直接标 auto',
+  backlog_reconcile_failed: '收回提交失败必须还原 docs/backlog.md 并发信，勿把暂存留到次日',
   fetch_failed: '排查 git fetch 网络/凭据后重跑，提案仅 assist/待决',
   contract_missing: '补齐契约冻结或从选单排除缺契约项',
   qa_failed: '对照 qa-report 修门禁失败点，再经 process-decide 计数阈值',
