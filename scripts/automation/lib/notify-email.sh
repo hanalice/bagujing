@@ -32,7 +32,7 @@ automation_notify_load_env() {
 # split_fallback_pr：日修失败但已开兜底 PR，仍需人知悉（看 PR / 日志）。
 automation_notify_needed() {
   case "$1" in
-    empty_queue|dirty_worktree|fetch_failed|pr_conflict|pr_unmerged|qa_failed|review_rejected|agent_auth|agent_unavailable|contract_missing|scan_rejected|split_rejected|split_fallback_failed|split_fallback_pr|secret_scan|commit_hook_failed|unknown)
+    empty_queue|dirty_worktree|backlog_reconcile_failed|fetch_failed|pr_conflict|pr_unmerged|qa_failed|review_rejected|agent_auth|agent_unavailable|contract_missing|scan_rejected|split_rejected|split_fallback_failed|split_fallback_pr|secret_scan|commit_hook_failed|unknown)
       return 0
       ;;
     *)
@@ -46,6 +46,7 @@ automation_notify_reason_zh() {
   case "$1" in
     empty_queue) printf '%s' 'auto 队列已空：请拆 assist/manual 或等周扫描补题' ;;
     dirty_worktree) printf '%s' '工作区不干净：日修/周扫拒绝无人值守' ;;
+    backlog_reconcile_failed) printf '%s' '队列表收回提交被钩子取消：已还原暂存，次日不应再变脏' ;;
     fetch_failed) printf '%s' 'git fetch 失败：检查网络或 GitHub 连通' ;;
     pr_conflict) printf '%s' '日修/周扫 PR 冲突：需人工处理合并' ;;
     pr_unmerged) printf '%s' '仍有未合并的日修 PR：今日未开新任务' ;;
@@ -92,7 +93,12 @@ automation_notify_action_for_reason() {
       printf '%s\n' "- 拆条已在本地，兜底 PR 未推成：看分支与 ${log_hint}。"
       ;;
     dirty_worktree)
-      printf '%s\n' "- 处理干净工作区后再跑日修。"
+      printf '%s\n' "- 看日志里的「❌ 脏路径」。只处理列出的文件，不要整仓 stash。"
+      printf '%s\n' "- 若脏的是 docs/backlog.md 且来自收回提交失败，工作区应已被还原；仍脏再手动还原该文件后重跑。"
+      ;;
+    backlog_reconcile_failed)
+      printf '%s\n' "- 这不是你改脏的工作区：收回队列表时 git commit 被钩子取消，暂存已还原。"
+      printf '%s\n' "- 看 ${log_hint} 里的质量门禁输出。次日 cron 会在干净树上重试收回。"
       ;;
     fetch_failed|agent_auth)
       printf '%s\n' "- 检查网络、gh / cursor-agent 登录与 PATH。"

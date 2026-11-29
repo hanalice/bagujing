@@ -28,6 +28,16 @@ automation_classify_message() {
   esac
 }
 
+# 脏工作区拒绝前写出路径。行首 ❌ 会被邮件摘录扫到。
+automation_log_dirty_paths() {
+  echo "工作区不干净，拒绝无人值守运行。请先处理本地改动。"
+  local line
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    echo "❌ 脏路径：${line}"
+  done < <(git status --porcelain)
+}
+
 # 从日志尾部推断失败原因（提交钩子失败时 die 文案可能进不了 classify）。
 automation_classify_log_tail() {
   local log="${1:-}"
