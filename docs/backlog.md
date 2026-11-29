@@ -86,8 +86,8 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | D12 | feat | P1-5 | auto | done |  | 进程内连续失败熔断 |
 | D2 | feat | P1-5 | manual | split |  | 已拆为 D21 |
 | D21 | feat | P1-5 | auto | done |  | 主 URL 在发出首字节前失败则切备用 URL |
-| D3 | feat | P1-2 | manual | todo | 60 | 向量检索与 FTS 混合 rerank（需先拆契约） |
-| D4 | feat | P1-2 | manual | todo | 70 | 非个性化解析的近似缓存（需先拆契约） |
+| D3 | feat | P1-2 | manual | split |  | 已拆为 S26 |
+| D4 | feat | P1-2 | manual | split |  | 已拆为 S27 |
 | D5 | fix | P2-2 | manual | split |  | 已拆为 D51 |
 | D51 | fix | P2-2 | auto | done |  | 新注册 bcryptjs；登录懒迁移旧哈希 |
 | S1 | fix | scan | auto | done |  | 机调换票 JWT 与登录票权限面隔离 |
@@ -132,6 +132,8 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S22 | fix | user | auto | done | 10 | 401 清会话并离开设置页；无 token 访问 /settings 进入登录 |
 | S23 | fix | user | auto | done | 20 | 登录与注册支持 Tab 焦点与 Enter 提交 |
 | S25 | fix | user | auto | done | 40 | generate 首次结构化解析失败时同请求再试一次上游 |
+| S26 | feat | scan | auto | todo | 130 | D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引） |
+| S27 | feat | scan | auto | todo | 140 | D4 子项：解析近似缓存仅覆盖非个性化请求，命中门槛与失效边界可测 |
 
 
 ---
@@ -424,6 +426,18 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 - **不做**：接真 Prometheus 集群；改现有请求/Token/拒绝计数器语义；要求生产必须刮取该指标（运维自决）。
 - **residual**：进程内累计，多 worker 不聚合。直方图精确分位另条。
 
+### S26
+
+- **做**：在后端检索链路中新增本地规则 rerank 层：统一汇总 FTS 与 LIKE 候选后按固定规则打分并排序，再按 `topK` 截断输出给 prompt；规则与分值常量写死并有单测锁定；FTS 异常时 LIKE 回退仍保留。
+- **不做**：接入向量索引、外部重排服务、在线学习权重、模型打分 rerank；修改 `C1` 预算器职责边界。
+- **residual**：召回质量阈值与向量混排仍在 D3 父项后续子项处理，本项只冻结「本地规则 rerank + topK」契约。
+
+### S27
+
+- **做**：为 `answer/generate` 增加“非个性化近似缓存”最小契约：仅在请求不含用户个性化字段时允许命中；缓存键只使用题目与结构化输入归一化结果；命中与失效路径均写审计 reason 并有单测覆盖。
+- **不做**：跨用户个性化答案复用、跨模型/跨版本混用缓存、引入 Redis/向量库等运维依赖；改生产默认开关策略。
+- **residual**：缓存 TTL、容量与生产开关仍保留在 D4 后续子项/运维壳，避免在本项引入环境迁移。
+
 ### S22
 
 - **做**：`frontend/src/utils/request.ts` 的响应错误拦截在 HTTP **401** 时清除 `localStorage` 的 `token` 与 `user_profile`、清空 GET 内存缓存，并导航到 `/login`。实现须避免与 `stores/user.ts` 静态循环依赖（`user.ts` 已 import `request`），用动态 import。当前路径已是 `/login` 或 `/register` 时不得再跳一次。单测 `it()` 标题含用例 ID：401 清掉 token 并触发去登录的导航；**403** 与无响应的网络错误不清 token、不导航。另锁一条回归：无 token 时路由守卫把 `/settings` 送到 `login`（现有 `router.beforeEach` 已有分支，测试防止被拿掉）。同步 `docs/test_cases.md`。
@@ -580,3 +594,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-11-26 | 从队列表和契约节删除 S24。暗色主题不再做，不要把该 ID 加回队列 |
 | 2026-11-26 | 收回队列表：S22–S25 维持 done，删掉合并冲突留下的重复 todo。事故与并发合并规则见 automation-harness.md §3.5 |
 | 2026-11-28 | S20 完成：助教 Markdown 消毒与答案区白名单对齐（ALLOWED_TAGS/ATTR） |
+| 2026-11-29 | 周扫描：D3/D4 父项改为 split；新增 auto S26（本地规则 rerank+topK）与 S27（非个性化近似缓存契约）；无待决与无逾期迁移 |
