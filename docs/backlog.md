@@ -10,23 +10,32 @@
 
 **飞轮总设计**：日修 / 周扫 / 拆条 / 合 PR / 流程自检 / 邮件通知，以及日志分析等仍缺的片，见 [`automation-harness.md`](automation-harness.md)。
 
-选任务前由 `scripts/automation/merge-remote-prs.sh` 单独处理远端 PR：`chore/weekly-scan-<日期>` 可合并则直接合入；`auto-fix/*` 与 `auto-feat/*` 仅当恰好一条且远端 `qa` 已通过时合入。多于一条时一条都不合。只有 `docs/backlog.md` 冲突时，按「done/split 胜出、修订记录里的 ID 完成可把 todo 收回为 done、同一 ID 只留一行」自动收回，不把这张表交给人逐行合并。其它文件冲突则本次不新开任务。日修 `--push` 时若已有未合并的日修 PR，直接拒绝再开一条。
+选任务前由 `scripts/automation/merge-remote-prs.sh` 单独处理远端 PR：`chore/weekly-scan-<日期>` 可合并则直接合入（不卡 qa）。`auto-fix/*` / `auto-feat/*`：**仅 Ready ∧ `risk=low`** 且恰好一条、远端 `qa` 已通过时自动合入；`risk=high`（缺省/未填视同 high）只开 Draft/旁路，**永不自动合**，也不占「已有 Ready low → 拒开新日修」的自动槽。多于一条 Ready low 时一条都不合。只有 `docs/backlog.md` 冲突时，按「done/split 胜出 waiting_ack/todo、修订记录『ID 完成』可把 todo/waiting_ack 收回为 done、同一 ID 只留一行」自动收回。其它文件冲突则本次不新开任务。
 
 远端 PR 处理之后，由 `scripts/automation/prune-merged-branches.sh` 单独删除已合进 `origin/main` 的本地 `auto-fix/*`、`auto-feat/*`、`chore/weekly-scan-<日期>` 分支。未合并的留下。
 
-**分级**
+**分级**（能不能无人做）
 
-- `auto`：契约已冻、单测能锁死，可 `--yes` 无人值守。
+- `auto`：契约已冻、单测能锁死，可 `--yes` 无人值守实现。
 - `assist`：还没冻契约；禁止直接做，先拆。
 - `manual`：运维开关、真集群、数据批量迁移；禁止自动提交。可拆出代码切片后把切片改成 `auto`，运维壳留 `manual`。
 
-**状态**：`todo` 可被选中（仅当分级为 auto） / `done` 已合入 / `split` 父项索引。
+**risk**（做完能不能无人合；与分级正交；列在优先级与任务之间）
 
-**优先级**：正整数，越小越先做，步长 10。日修在 `auto` + `todo` 中取数字最小的一行；数字相同则保持表中的上下顺序。`done` / `split` 留空。调整优先级只改数字，不挪行。
+- `low` | `high`；**缺省/未填 = high**。只有明确可测、范围小、非敏感面才标 `low`。
+- **强制 high**（规则优先）：安全/鉴权（HMAC、JWT、CORS、配额、限流、nonce、密钥/env 默认值）；对外协议（chat/generate 形状、SSE、Prompt 槽）；数据（schema/迁移、审计字段语义、消毒白名单放宽）；门禁自身（qa-report、hooks、merge 脚本）。
+- **允许 low**：纯文档对齐（文档测锁）；窄 fix（单测锁死、不动上列面）；文案/日志降噪；「不做」写死的局部重构。
+- **吃不准**：`assist`（先拆）或 `auto`+`high`——禁止默认 `low`。
+- 周扫按上表初标；拆条 2/2 升 `auto` **必填** risk；评委可否决「不能标 low」。**日修 Agent 禁止改 risk**；人可改。
+- 车道：`low` → Ready PR → qa 绿 → 自动合；`high` → Draft/旁路 → 人手合或关掉。
+
+**状态**：`todo` 可被选中（仅 `auto`） / `waiting_ack` high 旁路已实现、等人手合（日修不重领；**合入前禁止写 done**） / `done` 已合入 main / `split` 父项索引。
+
+**优先级**：正整数，越小越先做，步长 10。日修在 `auto` + `todo` 中取数字最小的一行；数字相同则保持表中的上下顺序。`done` / `split` / `waiting_ack` 的优先级列可留空或保留原值。调整优先级只改数字，不挪行。
 
 **类型**：`fix` 走缺陷三段式提交；`feat` 走特性四段式。分支分别为 `auto-fix/<id>-<日期>` 与 `auto-feat/<id>-<日期>`。
 
-ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫描单次最多追加 3 条 `auto`。
+ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫描单次最多追加 3 条 `auto`。歪题优先改队列（降级/改契约/移出 todo），不要 revert 周扫。
 
 ---
 
@@ -44,96 +53,97 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 ## 队列表
 
 
-| ID  | 类型 | 来源  | 分级   | 状态  | 优先级 | 任务 |
-| --- | -- | --- | ---- | --- | --- | -- |
-| A1 | fix | P0-2 | auto | done |  | 修复 `answer/generate` 记账中 `upstream.status` 未定义 |
-| A2 | fix | P0-1 | auto | done |  | chat 循环接入 SSE 空闲超时与并发释放 |
-| A3 | fix | P0-3 | auto | done |  | 移除 Guard 精确哈希内存短接，chat 不再被 `res.json` |
-| A4 | fix | P0-4 | auto | done |  | 配额预扣改保守上限；失败/abort 回补预扣 token |
-| A5 | fix | P2-5 | auto | done |  | 缺 Key 或空消息时，chat 先发 `type:error` 事件再 end |
-| A6 | fix | P2-3 | auto | done |  | `ai-guard-debug` 调试日志降级，生产默认不输出 |
-| A7 | fix | P0-8 | auto | done |  | `cached_answer` 命中不计配额 |
-| A8 | fix | P2-6 | assist | split |  | 已拆为 A81 / A82 |
-| A81 | fix | P2-6 | auto | done |  | 后端 ESLint flat config，当前树 0 error |
-| A82 | fix | P2-6 | auto | done |  | `qa-report.sh` 纳入 backend lint，error 拦截 |
-| B1 | fix | P0-6 | auto | done |  | Prompt 分槽：3 条 message；只测结构不测模型听话 |
-| B2 | fix | P0-7 | assist | split |  | 已拆为 B21 / B22 |
-| B21 | fix | P0-7 | auto | done |  | 解析入库前服务端 HTML 白名单消毒 |
-| B22 | feat | P0-7 | auto | done |  | 助教 system 不再要求仅 HTML 输出 |
-| B3 | fix | P0-5 | manual | split |  | 已拆为 B31 / B33；生产开签名仍为 B32 |
-| B31 | fix | P0-5 | auto | done |  | 签名开关打开时，有会话也验签 |
-| B32 | fix | P0-5 | manual | done |  | 生产打开签名开关（运维，禁止改代码默认值） |
-| B33 | fix | P0-5 | auto | done |  | 登录态的 chat 与 generate 补齐 HMAC 签名头 |
-| B4 | fix | P2-1 | auto | done |  | CORS `allowedHeaders` 补 `Authorization` |
-| B5 | feat | P1-7 | manual | split |  | 已拆为 B51 / B52 |
-| B51 | feat | P1-7 | auto | done |  | 有 Redis 时限流走 Redis，否则内存 Map |
-| B52 | feat | P1-7 | auto | done |  | 有 Redis 时并发计数走 Redis，否则内存 Map |
-| C1 | feat | P1-3 | auto | done |  | Prompt 预算：合法 maxChars 硬上限；非法配置不截题面 |
-| C2 | feat | P1-2 | manual | split |  | 已拆为 C21 / C22 |
-| C21 | feat | P1-2 | auto | done |  | LIKE 召回后规则打分，指定 id 置顶 |
-| C22 | feat | P1-2 | auto | done |  | FTS5 虚表查询，失败回退 LIKE |
-| C3 | feat | P1-1 | assist | split |  | 已拆为 C31 |
-| C31 | feat | P1-1 | auto | done |  | chat 接收最近 6 轮 messages，绑定当前题面 |
-| C4 | feat | P1-4 | manual | split |  | 已拆为 C41 / C42 |
-| C41 | feat | P1-4 | auto | done |  | 解析生成返回 JSON 三字段，失败不入库 |
-| C42 | feat | P1-4 | auto | done |  | 前端按三字段渲染，不再整篇模型 HTML |
-| C5 | fix | P1-6 | assist | split |  | 已拆为 C51 |
-| C51 | fix | P1-6 | auto | done |  | 有上游 usage 则回写审计，否则标记估算 |
-| C6 | feat | P1-8 | auto | done |  | 模型分层：chat 与解析可分别配置模型 |
-| C61 | fix | P1-8 | auto | done |  | chat 路由选模补齐 OPENAI_MODEL 向下兼容回退 |
-| D1 | feat | P1-5 | assist | split |  | 已拆为 D11 / D12 |
-| D11 | feat | P1-5 | auto | done |  | 同步生成路径对 429/5xx 有限重试 |
-| D12 | feat | P1-5 | auto | done |  | 进程内连续失败熔断 |
-| D2 | feat | P1-5 | manual | split |  | 已拆为 D21 |
-| D21 | feat | P1-5 | auto | done |  | 主 URL 在发出首字节前失败则切备用 URL |
-| D3 | feat | P1-2 | manual | split |  | 已拆为 S26 |
-| D4 | feat | P1-2 | manual | split |  | 已拆为 S27 |
-| D5 | fix | P2-2 | manual | split |  | 已拆为 D51 |
-| D51 | fix | P2-2 | auto | done |  | 新注册 bcryptjs；登录懒迁移旧哈希 |
-| S1 | fix | scan | auto | done |  | 机调换票 JWT 与登录票权限面隔离 |
-| S2 | fix | scan | auto | done |  | Guard 非 debug 路径去掉常开 console.log |
-| S3 | feat | scan | auto | done |  | 助教前端回传最近 6 轮 messages（对齐 C31） |
-| S4 | feat | scan | assist | split |  | 已判定助教 Markdown；实现见 S6 |
-| S5 | fix | scan | assist | split |  | 已拆为 S8 |
-| S6 | feat | scan | auto | done |  | 助教助手气泡 Markdown + DOMPurify，用户气泡纯文本 |
-| S7 | fix | scan | auto | done |  | 换票 fetch URL 与签名 path 对齐为 `/api/auth/token` |
-| S8 | fix | scan | auto | done |  | 对齐 security-ai-guard.md 与签名默认/会话验签/前端 env 名 |
-| S9 | fix | scan | auto | done |  | 登录态审计 user_identifier 取会话用户主键，忽略客户端 x-user-id 覆盖 |
-| S10 | feat | scan | auto | done |  | cached_answer 命中且库内为三字段 JSON 时响应顶层带回 summary/keyPoints/nextStep |
-| S11 | fix | scan | auto | done |  | 对齐 security-ai-guard.md：去掉未实现的用户/角色配额表述 |
-| E1 | feat | gate | assist | split |  | 已拆为 E11–E17；月报与现有测试/ESLint 门禁不另开实现项 |
-| E11 | feat | gate | auto | done |  | 提交说明脚本：feat 四段、refactor 三段、轻量 type 有正文；钩子与日修沙盒共用 |
-| E12 | feat | gate | auto | done |  | PR 使用与 E11 同一套提交说明校验 |
-| E13 | feat | gate | auto | done |  | pre-commit 拦截暂存区硬编码口令、密钥、私钥与连接串 |
-| E14 | feat | gate | auto | done |  | qa-report 采集前后端行覆盖率并写入报告，不因比例失败 |
-| E15 | feat | gate | assist | todo | 80 | 历史行覆盖率前后端各 ≥60% 才拦截（E14 出数字前禁止改 auto） |
-| E16 | feat | gate | assist | todo | 90 | PR 新增行覆盖率 ≥80% 才失败（E14 合入前禁止改 auto） |
-| E17 | feat | gate | auto | done |  | 部署文档 §3 环境变量名与代码及 .env.example 不一致则单测失败 |
-| S12 | fix | scan | auto | done |  | 无 Redis 时 middleware 内存 nonce 按 TTL 过期淘汰 |
-| S13 | feat | scan | auto | done |  | 有 Redis 时日配额预扣/回补走 Redis，否则内存 Map |
-| S14 | fix | scan | auto | done | 10 | 对齐 security-ai-guard.md：去掉「月配额」已落地暗示，只写日配额 |
-| S15 | fix | scan | auto | done | 20 | 无效 client token 风控计数按 clientId 聚合，达到阈值才 403 |
-| S16 | fix | scan | auto | done | 30 | 配置 AI_METRICS_TOKEN 时 /api/metrics 须校验令牌，未配置保持可匿名 |
-| S17 | fix | scan | auto | done | 40 | 无 Redis 时限流内存 Map 淘汰已过期窗口键 |
-| S18 | feat | audit | auto | done |  | 审计行补齐失败原因与上游状态，供日后按 reason 排行 |
-| F1 | feat | flywheel | assist | split |  | 已拆为 F11 / F12 / F13 / F14 |
-| F11 | feat | flywheel | auto | done | 50 | 流水线日志解析：NDJSON+近日 cron 摘要→reason 聚类提案对象（不写盘；禁 auto） |
-| F12 | feat | flywheel | auto | done | 60 | 将分析提案只写入 process-backlog 的 assist/待决（禁 auto；不抢 process-decide 降优先级） |
-| F13 | feat | flywheel | auto | done | 70 | 低频分析 CLI/cron 壳：调 F11+F12；支持 dry-run；与 process-decide 并存 |
-| F14 | feat | flywheel | manual | todo | 80 | 本机任务计划/cron 挂载 F13（运维壳；禁止改代码默认强制跑） |
-| F2 | feat | flywheel | assist | split |  | 已拆为 F21 / F22 / F23 / F24 |
-| F21 | feat | flywheel | auto | done | 50 | 业务审计 reason 排行：读 ai_audit_logs（+可选 NDJSON）→带门控的提案对象（不写盘；禁 auto） |
-| F22 | feat | flywheel | auto | done | 60 | 将审计提案只写入业务 backlog：调优先级数字或追加 assist（禁 auto；无提案则原文不变） |
-| F23 | feat | flywheel | auto | done | 70 | 低频审计排行 CLI/cron 壳：调 F21+F22；支持 dry-run；与 F13/process-decide 并存 |
-| F24 | feat | flywheel | manual | todo | 80 | 本机任务计划/cron 挂载 F23（运维壳；禁止改代码默认强制跑） |
-| S19 | fix | scan | auto | done | 100 | finalize/reject 审计贯通 actionName/pageTitle/userAgent/pagePath；CORS 放行对应页头 |
-| S20 | fix | scan | auto | done | 110 | 助教 Markdown 消毒与答案区白名单对齐（ALLOWED_TAGS/ATTR） |
-| S21 | feat | scan | auto | done | 120 | getMetrics 导出 latencyBuckets 四档延迟计数 |
-| S22 | fix | user | auto | done | 10 | 401 清会话并离开设置页；无 token 访问 /settings 进入登录 |
-| S23 | fix | user | auto | done | 20 | 登录与注册支持 Tab 焦点与 Enter 提交 |
-| S25 | fix | user | auto | done | 40 | generate 首次结构化解析失败时同请求再试一次上游 |
-| S26 | feat | scan | auto | todo | 130 | D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引） |
-| S27 | feat | scan | auto | todo | 140 | D4 子项：解析近似缓存仅覆盖非个性化请求，命中门槛与失效边界可测 |
+| ID | 类型 | 来源 | 分级 | 状态 | 优先级 | risk | 任务 |
+| --- | -- | --- | ---- | --- | --- | ---- | -- |
+| A1 | fix | P0-2 | auto | done |  |  | 修复 `answer/generate` 记账中 `upstream.status` 未定义 |
+| A2 | fix | P0-1 | auto | done |  |  | chat 循环接入 SSE 空闲超时与并发释放 |
+| A3 | fix | P0-3 | auto | done |  |  | 移除 Guard 精确哈希内存短接，chat 不再被 `res.json` |
+| A4 | fix | P0-4 | auto | done |  |  | 配额预扣改保守上限；失败/abort 回补预扣 token |
+| A5 | fix | P2-5 | auto | done |  |  | 缺 Key 或空消息时，chat 先发 `type:error` 事件再 end |
+| A6 | fix | P2-3 | auto | done |  |  | `ai-guard-debug` 调试日志降级，生产默认不输出 |
+| A7 | fix | P0-8 | auto | done |  |  | `cached_answer` 命中不计配额 |
+| A8 | fix | P2-6 | assist | split |  |  | 已拆为 A81 / A82 |
+| A81 | fix | P2-6 | auto | done |  |  | 后端 ESLint flat config，当前树 0 error |
+| A82 | fix | P2-6 | auto | done |  |  | `qa-report.sh` 纳入 backend lint，error 拦截 |
+| B1 | fix | P0-6 | auto | done |  |  | Prompt 分槽：3 条 message；只测结构不测模型听话 |
+| B2 | fix | P0-7 | assist | split |  |  | 已拆为 B21 / B22 |
+| B21 | fix | P0-7 | auto | done |  |  | 解析入库前服务端 HTML 白名单消毒 |
+| B22 | feat | P0-7 | auto | done |  |  | 助教 system 不再要求仅 HTML 输出 |
+| B3 | fix | P0-5 | manual | split |  |  | 已拆为 B31 / B33；生产开签名仍为 B32 |
+| B31 | fix | P0-5 | auto | done |  |  | 签名开关打开时，有会话也验签 |
+| B32 | fix | P0-5 | manual | done |  |  | 生产打开签名开关（运维，禁止改代码默认值） |
+| B33 | fix | P0-5 | auto | done |  |  | 登录态的 chat 与 generate 补齐 HMAC 签名头 |
+| B4 | fix | P2-1 | auto | done |  |  | CORS `allowedHeaders` 补 `Authorization` |
+| B5 | feat | P1-7 | manual | split |  |  | 已拆为 B51 / B52 |
+| B51 | feat | P1-7 | auto | done |  |  | 有 Redis 时限流走 Redis，否则内存 Map |
+| B52 | feat | P1-7 | auto | done |  |  | 有 Redis 时并发计数走 Redis，否则内存 Map |
+| C1 | feat | P1-3 | auto | done |  |  | Prompt 预算：合法 maxChars 硬上限；非法配置不截题面 |
+| C2 | feat | P1-2 | manual | split |  |  | 已拆为 C21 / C22 |
+| C21 | feat | P1-2 | auto | done |  |  | LIKE 召回后规则打分，指定 id 置顶 |
+| C22 | feat | P1-2 | auto | done |  |  | FTS5 虚表查询，失败回退 LIKE |
+| C3 | feat | P1-1 | assist | split |  |  | 已拆为 C31 |
+| C31 | feat | P1-1 | auto | done |  |  | chat 接收最近 6 轮 messages，绑定当前题面 |
+| C4 | feat | P1-4 | manual | split |  |  | 已拆为 C41 / C42 |
+| C41 | feat | P1-4 | auto | done |  |  | 解析生成返回 JSON 三字段，失败不入库 |
+| C42 | feat | P1-4 | auto | done |  |  | 前端按三字段渲染，不再整篇模型 HTML |
+| C5 | fix | P1-6 | assist | split |  |  | 已拆为 C51 |
+| C51 | fix | P1-6 | auto | done |  |  | 有上游 usage 则回写审计，否则标记估算 |
+| C6 | feat | P1-8 | auto | done |  |  | 模型分层：chat 与解析可分别配置模型 |
+| C61 | fix | P1-8 | auto | done |  |  | chat 路由选模补齐 OPENAI_MODEL 向下兼容回退 |
+| D1 | feat | P1-5 | assist | split |  |  | 已拆为 D11 / D12 |
+| D11 | feat | P1-5 | auto | done |  |  | 同步生成路径对 429/5xx 有限重试 |
+| D12 | feat | P1-5 | auto | done |  |  | 进程内连续失败熔断 |
+| D2 | feat | P1-5 | manual | split |  |  | 已拆为 D21 |
+| D21 | feat | P1-5 | auto | done |  |  | 主 URL 在发出首字节前失败则切备用 URL |
+| D3 | feat | P1-2 | manual | split |  |  | 已拆为 S26 |
+| D4 | feat | P1-2 | manual | split |  |  | 已拆为 S27 |
+| D5 | fix | P2-2 | manual | split |  |  | 已拆为 D51 |
+| D51 | fix | P2-2 | auto | done |  |  | 新注册 bcryptjs；登录懒迁移旧哈希 |
+| S1 | fix | scan | auto | done |  |  | 机调换票 JWT 与登录票权限面隔离 |
+| S2 | fix | scan | auto | done |  |  | Guard 非 debug 路径去掉常开 console.log |
+| S3 | feat | scan | auto | done |  |  | 助教前端回传最近 6 轮 messages（对齐 C31） |
+| S4 | feat | scan | assist | split |  |  | 已判定助教 Markdown；实现见 S6 |
+| S5 | fix | scan | assist | split |  |  | 已拆为 S8 |
+| S6 | feat | scan | auto | done |  |  | 助教助手气泡 Markdown + DOMPurify，用户气泡纯文本 |
+| S7 | fix | scan | auto | done |  |  | 换票 fetch URL 与签名 path 对齐为 `/api/auth/token` |
+| S8 | fix | scan | auto | done |  |  | 对齐 security-ai-guard.md 与签名默认/会话验签/前端 env 名 |
+| S9 | fix | scan | auto | done |  |  | 登录态审计 user_identifier 取会话用户主键，忽略客户端 x-user-id 覆盖 |
+| S10 | feat | scan | auto | done |  |  | cached_answer 命中且库内为三字段 JSON 时响应顶层带回 summary/keyPoints/nextStep |
+| S11 | fix | scan | auto | done |  |  | 对齐 security-ai-guard.md：去掉未实现的用户/角色配额表述 |
+| E1 | feat | gate | assist | split |  |  | 已拆为 E11–E17；月报与现有测试/ESLint 门禁不另开实现项 |
+| E11 | feat | gate | auto | done |  |  | 提交说明脚本：feat 四段、refactor 三段、轻量 type 有正文；钩子与日修沙盒共用 |
+| E12 | feat | gate | auto | done |  |  | PR 使用与 E11 同一套提交说明校验 |
+| E13 | feat | gate | auto | done |  |  | pre-commit 拦截暂存区硬编码口令、密钥、私钥与连接串 |
+| E14 | feat | gate | auto | done |  |  | qa-report 采集前后端行覆盖率并写入报告，不因比例失败 |
+| E15 | feat | gate | assist | todo | 10 | high | 历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151） |
+| E151 | feat | gate | auto | todo | 5 | low | 补前端单测把行覆盖率抬到 ≥60%，为 E15 开闸铺路（只加测、不改门禁脚本） |
+| E16 | feat | gate | assist | todo | 20 | high | PR 新增行覆盖率 ≥80% 才失败（E15 开闸后再升 auto） |
+| E17 | feat | gate | auto | done |  |  | 部署文档 §3 环境变量名与代码及 .env.example 不一致则单测失败 |
+| S12 | fix | scan | auto | done |  |  | 无 Redis 时 middleware 内存 nonce 按 TTL 过期淘汰 |
+| S13 | feat | scan | auto | done |  |  | 有 Redis 时日配额预扣/回补走 Redis，否则内存 Map |
+| S14 | fix | scan | auto | done | 10 |  | 对齐 security-ai-guard.md：去掉「月配额」已落地暗示，只写日配额 |
+| S15 | fix | scan | auto | done | 20 |  | 无效 client token 风控计数按 clientId 聚合，达到阈值才 403 |
+| S16 | fix | scan | auto | done | 30 |  | 配置 AI_METRICS_TOKEN 时 /api/metrics 须校验令牌，未配置保持可匿名 |
+| S17 | fix | scan | auto | done | 40 |  | 无 Redis 时限流内存 Map 淘汰已过期窗口键 |
+| S18 | feat | audit | auto | done |  |  | 审计行补齐失败原因与上游状态，供日后按 reason 排行 |
+| F1 | feat | flywheel | assist | split |  |  | 已拆为 F11 / F12 / F13 / F14 |
+| F11 | feat | flywheel | auto | done | 50 |  | 流水线日志解析：NDJSON+近日 cron 摘要→reason 聚类提案对象（不写盘；禁 auto） |
+| F12 | feat | flywheel | auto | done | 60 |  | 将分析提案只写入 process-backlog 的 assist/待决（禁 auto；不抢 process-decide 降优先级） |
+| F13 | feat | flywheel | auto | done | 70 |  | 低频分析 CLI/cron 壳：调 F11+F12；支持 dry-run；与 process-decide 并存 |
+| F14 | feat | flywheel | manual | todo | 80 | high | 本机任务计划/cron 挂载 F13（运维壳；禁止改代码默认强制跑） |
+| F2 | feat | flywheel | assist | split |  |  | 已拆为 F21 / F22 / F23 / F24 |
+| F21 | feat | flywheel | auto | done | 50 |  | 业务审计 reason 排行：读 ai_audit_logs（+可选 NDJSON）→带门控的提案对象（不写盘；禁 auto） |
+| F22 | feat | flywheel | auto | done | 60 |  | 将审计提案只写入业务 backlog：调优先级数字或追加 assist（禁 auto；无提案则原文不变） |
+| F23 | feat | flywheel | auto | done | 70 |  | 低频审计排行 CLI/cron 壳：调 F21+F22；支持 dry-run；与 F13/process-decide 并存 |
+| F24 | feat | flywheel | manual | todo | 80 | high | 本机任务计划/cron 挂载 F23（运维壳；禁止改代码默认强制跑） |
+| S19 | fix | scan | auto | done | 100 |  | finalize/reject 审计贯通 actionName/pageTitle/userAgent/pagePath；CORS 放行对应页头 |
+| S20 | fix | scan | auto | done | 110 |  | 助教 Markdown 消毒与答案区白名单对齐（ALLOWED_TAGS/ATTR） |
+| S21 | feat | scan | auto | done | 120 |  | getMetrics 导出 latencyBuckets 四档延迟计数 |
+| S22 | fix | user | auto | done | 10 |  | 401 清会话并离开设置页；无 token 访问 /settings 进入登录 |
+| S23 | fix | user | auto | done | 20 |  | 登录与注册支持 Tab 焦点与 Enter 提交 |
+| S25 | fix | user | auto | done | 40 |  | generate 首次结构化解析失败时同请求再试一次上游 |
+| S26 | feat | scan | auto | todo | 130 | high | D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引） |
+| S27 | feat | scan | auto | todo | 140 | high | D4 子项：解析近似缓存仅覆盖非个性化请求，命中门槛与失效边界可测 |
 
 
 ---
@@ -492,19 +502,25 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 
 ### E15
 
-分级保持 `assist`。禁止周扫描改成 `auto`。仅当 E14 已合入，且报告中的前端与后端历史行覆盖率都已经 ≥60%，才由人把队列表改为 `auto`。任一侧低于 60% 时保持 `assist`，补测试另开条目。
+分级保持 `assist`；`risk=high`（门禁自身）。禁止周扫描改成 `auto`。E14 已合入；2026-11-30 报告后端约 70%、前端约 44%。**仅当**前后端历史行覆盖率都 ≥60%（E151 完成后由人确认），才由人把本项改为 `auto`+`high`。
 
-- **做**：改为 `auto` 之后，沿用 E14 的行覆盖率；前端历史或后端历史低于 60% 时 `qa-report.sh` 退出码非 0，从而本地钩子与 `qa.yml` 一起拦住。
-- **不做**：改成按分支或语句统计；用缩小 include 或删文件凑门槛；实现 E16 的 diff 门槛。
-- **residual**：未达标时的补测试不在本项。
+- **做**：改为 `auto` 之后，沿用 E14 的行覆盖率；前端或后端历史低于 60% 时 `qa-report.sh` 退出码非 0，本地钩子与 `qa.yml` 一起拦住。
+- **不做**：改成按分支或语句统计；用缩小 include 或删文件凑门槛；实现 E16 的 diff 门槛；在前端未达 60% 时提前改 `auto`。
+- **residual**：补前端测见 E151；E16 另项。
+
+### E151
+
+- **做**：只在 `frontend` 增加/加固单测（Vitest，不含 E2E），使 `npm run test:coverage`（`frontend/src` 行覆盖率）**≥60%**；同步 `docs/test_cases.md` 登记用例 ID 与 `it()` 标题。达标后 `docs/qa_report.md` 前端百分比可解析且 ≥60。
+- **不做**：改 `scripts/qa-report.sh` 拦截逻辑（属 E15）；改后端业务代码凑覆盖率；缩小 coverage include；把 E2E 算进行覆盖率；改 E16。
+- **residual**：开闸仍须人把 E15 改为 `auto`；本项 `risk=low`（只加测）。
 
 ### E16
 
-分级保持 `assist`。禁止周扫描改成 `auto`。E14 的全量行覆盖率采集合入之后，才由人改为 `auto`。
+分级保持 `assist`；`risk=high`。禁止周扫描改成 `auto`。建议在 E15 开闸后再由人改为 `auto`+`high`。
 
 - **做**：改为 `auto` 之后，只在 PR 上计算本次 diff 新增可执行行的行覆盖率，低于 80% 则 CI 失败。测试文件与 E2E 不计入。本地 pre-commit 不单独跑 diff。
 - **不做**：改 E15 的历史全库门槛；本地每次提交都做 diff 覆盖率。
-- **residual**：E14 未合入前不能改 `auto`。
+- **residual**：E15 未开闸前不改 `auto`。
 
 ### E17
 
@@ -596,3 +612,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-11-28 | S20 完成：助教 Markdown 消毒与答案区白名单对齐（ALLOWED_TAGS/ATTR） |
 | 2026-11-29 | 周扫描：D3/D4 父项改为 split；新增 auto S26（本地规则 rerank+topK）与 S27（非个性化近似缓存契约）；无待决与无逾期迁移 |
 | 2026-11-30 | S21 完成：getMetrics 导出 latencyBuckets 四档延迟计数 |
+| 2026-11-30 | harness 定稿：队列表加 risk 列；E15/E16 提优先级；新增 E151（前端覆盖率≥60%，auto+low）；合入棘轮见 automation-harness.md |

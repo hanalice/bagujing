@@ -3,7 +3,7 @@
  * 供 split-item.sh 与单测调用。
  */
 
-const CHECKLIST_COUNT = 5;
+const CHECKLIST_COUNT = 6;
 
 /**
  * 从评委输出解析二元结论。
@@ -97,4 +97,5 @@ export const SPLIT_CHECKLIST = [
   'manual 运维壳与代码切片已分开（若适用）',
   '不会误标 auto 导致日修无人值守踩坑',
   '与已有 done/todo 不重复、不抢别项范围',
+  '新 auto 已填 risk；强制 high 面不得标 low',
 ];

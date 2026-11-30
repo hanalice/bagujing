@@ -144,7 +144,7 @@ describe('process-log-write (F12)', () => {
   it('UT-LOG-WRITE-02: 已有同 reason 的 todo → 跳过追加且不降优先级', () => {
     const before = withQueueRow(
       TEMPLATE,
-      '| P3 | fix | dirty_worktree | assist | todo | 20 | 既有任务文案 |',
+      '| P3 | fix | dirty_worktree | assist | todo | 20 | high | 既有任务文案 |',
     );
     const result = applyLogProposals({
       proposals: [
@@ -307,7 +307,7 @@ describe('process-log-write (F12)', () => {
     assert.match(decideBefore, /\b20\b/);
     const before = withQueueRow(
       TEMPLATE,
-      '| P1 | fix | qa_failed | assist | todo | 10 | 既有闸门项 |',
+      '| P1 | fix | qa_failed | assist | todo | 10 | high | 既有闸门项 |',
     );
     const result = applyLogProposals({
       proposals: [
@@ -360,7 +360,7 @@ describe('process-log-write (F12)', () => {
   it('UT-LOG-WRITE-11: 多提案：仅缺失 reason 落盘，已存在 reason 跳过', () => {
     const before = withQueueRow(
       TEMPLATE,
-      '| P2 | fix | qa_failed | assist | todo | 15 | 已有 qa |',
+      '| P2 | fix | qa_failed | assist | todo | 15 | high | 已有 qa |',
     );
     const result = applyLogProposals({
       proposals: [

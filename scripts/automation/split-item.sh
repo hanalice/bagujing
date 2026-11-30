@@ -111,13 +111,18 @@ $CONTEXT
 ## 本阶段唯一交付
 只改 \`docs/backlog.md\`：
 1. 父项 $ID 状态改为 \`split\`，任务列写明已拆为哪些子 ID。
-2. 在队列表中追加子项行（优先级步长 10；可日修的标 \`auto\`+\`todo\`；运维壳可留 \`manual\`+\`todo\`；未冻的勿标 auto）。
+2. 在队列表中追加子项行（列序 \`| ID | 类型 | 来源 | 分级 | 状态 | 优先级 | risk | 任务 |\`；优先级步长 10；可日修的标 \`auto\`+\`todo\` 且 **risk 必填 low|high**；运维壳可留 \`manual\`+\`todo\`；未冻的勿标 auto）。
 3. 在「契约冻结」为每个**新**子项增加 \`### <子ID>\`，必须含「做 / 不做 / residual」三行。
 4. 「修订记录」追加一行说明人/机拆条。
 
+## risk（升 auto 必填；吃不准用 high 或留 assist）
+- 强制 high：安全/鉴权、对外协议、schema/审计语义、消毒放宽、门禁脚本。
+- 允许 low：纯文档测、窄 fix、文案/日志降噪、范围写死的局部重构。
+- 禁止把强制 high 面标成 low。
+
 ## 顶尖拆法（按序思考，再落笔）
 1. 边界：一次无人值守 PR 能做完什么；什么必须 residual / 另条。
-2. 可测：完成标准须能被单测或只读文档测锁死。
+2. 可测：完成标准须能被单测或只读文档测锁死（行为断言，非仅文档自洽）。
 3. 切片：一层一主题；禁止把无关能力捆进同一 auto。
 4. 分级：只有契约已冻、可 \`--yes\` 的才标 \`auto\`；真集群/生产开关/批量迁移留 \`manual\`。
 5. 去重：不重复已有 done/todo，不抢其它条目范围。
@@ -150,12 +155,13 @@ build_review_prompt() {
 
 ## 你要做的事
 1. 只读 \`docs/backlog.md\`：父项是否已 \`split\`；子项行与 \`###\` 契约。
-2. 对下列 5 条逐条判定 PASS/FAIL（有一条 FAIL 则总评 FAIL）：
+2. 对下列 6 条逐条判定 PASS/FAIL（有一条 FAIL 则总评 FAIL）：
    1. 一次 PR 能做完，单层单主题
-   2. 「做 / 不做 / residual」互不打架、单测能锁
+   2. 「做 / 不做 / residual」互不打架、单测能锁（行为断言，非仅文档自洽）
    3. manual 运维壳与代码切片已分开（若适用；纯 assist 无运维壳可标本条 PASS）
    4. 不会误标 auto 导致日修无人值守踩坑
    5. 与已有 done/todo 不重复、不抢别项范围
+   6. 每个新 auto 子项已填 risk=low|high；强制 high 面不得标 low（否决乱标 low）
 3. **禁止**修改任何文件。不要 git。
 
 ## 输出格式（必须逐字遵守）
@@ -165,6 +171,7 @@ CHECK-2: PASS|FAIL
 CHECK-3: PASS|FAIL
 CHECK-4: PASS|FAIL
 CHECK-5: PASS|FAIL
+CHECK-6: PASS|FAIL
 然后：
 VERDICT: PASS
 或

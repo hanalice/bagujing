@@ -107,29 +107,41 @@ git_sandbox_commit_all() {
   echo "✅ 已提交到 $WORK_BRANCH"
 }
 
-# $1=DO_PUSH $2=提交说明文件 $3=可选 PR 标题（默认用提交头）。未 push 时只打印后续命令。
+# $1=DO_PUSH $2=提交说明文件 $3=可选 PR 标题（默认用提交头）$4=可选 draft（1=Draft 旁路）。
 # 合入基线优先 PR_BASE_BRANCH（日修复用拆条分支时应为 main），避免 --base 落到 commit SHA。
+# Draft 用于 risk=high：不进自动合、不占 Ready∧low 槽。
 git_sandbox_push_pr() {
   local do_push="$1"
   local msg_file="$2"
   local pr_title="${3:-}"
+  local as_draft="${4:-0}"
   local pr_base="${PR_BASE_BRANCH:-$BASE_BRANCH}"
   if [ "$do_push" = "1" ]; then
     git push -u origin "$WORK_BRANCH"
     echo "🚀 已推送分支 $WORK_BRANCH"
 
-    local pr_url
+    local pr_url draft_flag=""
     [ -n "$pr_title" ] || pr_title="$(head -n 1 "$msg_file")"
+    [ "$as_draft" = "1" ] && draft_flag="--draft"
     if gh pr view --json url -q .url 2>/dev/null; then
       echo "ℹ️ 该分支已有 PR，跳过创建。"
     else
-      pr_url="$(gh pr create --base "$pr_base" --head "$WORK_BRANCH" --title "$pr_title" --body-file "$msg_file")"
-      echo "📬 已自动创建 PR: $pr_url"
+      # shellcheck disable=SC2086
+      pr_url="$(gh pr create --base "$pr_base" --head "$WORK_BRANCH" --title "$pr_title" --body-file "$msg_file" $draft_flag)"
+      if [ "$as_draft" = "1" ]; then
+        echo "📬 已创建 Draft PR（high 旁路，不自动合）: $pr_url"
+      else
+        echo "📬 已自动创建 PR: $pr_url"
+      fi
     fi
   else
     echo "ℹ️ 未推送。确认无误后执行："
     echo "    git push -u origin $WORK_BRANCH"
-    echo "    gh pr create --base $pr_base --head $WORK_BRANCH --fill"
+    if [ "$as_draft" = "1" ]; then
+      echo "    gh pr create --draft --base $pr_base --head $WORK_BRANCH --fill"
+    else
+      echo "    gh pr create --base $pr_base --head $WORK_BRANCH --fill"
+    fi
   fi
 }
 

@@ -32,6 +32,7 @@ export function minTodoPriority(markdown) {
     const cells = line.split('|').map((cell) => cell.trim());
     // 1 ID, 2 类型, 3 来源, 4 分级, 5 状态, 6 优先级, 7 任务
     if (cells[5] !== 'todo') continue;
+    // 列：1 ID … 5 状态 6 优先级 7 risk 8 任务（缺 risk 列时 7 仍可能是任务，优先级解析不受影响）
     if (/^[0-9]+$/.test(cells[6])) {
       const n = Number(cells[6]);
       if (min === null || n < min) min = n;
@@ -75,7 +76,8 @@ function findRelatedTodo(markdown, reason) {
     const cells = line.split('|').map((cell) => cell.trim());
     if (cells[5] !== 'todo') continue;
     const source = cells[3] || '';
-    const task = cells[7] || '';
+    // 新列 8 格内容 → split 后 length>=10；旧表 7 格 → length==9，任务在 cells[7]
+    const task = cells.length >= 10 ? (cells[8] || '') : (cells[7] || '');
     const matched = source === reason || task.includes(reason);
     if (!matched) continue;
     const priorityRaw = cells[6];
@@ -300,7 +302,7 @@ export function applyAuditProposals(input = {}) {
       : `业务审计提案：${p.reason}`;
     markdown = appendQueueRow(
       markdown,
-      `| ${id} | fix | ${NEW_ROW_SOURCE} | assist | todo | ${priority} | ${task} |`,
+      `| ${id} | fix | ${NEW_ROW_SOURCE} | assist | todo | ${priority} | high | ${task} |`,
     );
     applied.assist += 1;
     if (!wroteRevision) {

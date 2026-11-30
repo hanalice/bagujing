@@ -5,7 +5,8 @@
  */
 import fs from 'node:fs';
 
-const STATUS_RANK = { todo: 1, done: 2, split: 3 };
+/** todo < waiting_ack < done < split；旁路未合入前用 waiting_ack，完成记录可收回为 done。 */
+const STATUS_RANK = { todo: 1, waiting_ack: 2, done: 3, split: 4 };
 
 /**
  * 把 markdown 按二级标题切开。队列表、修订记录与其它章节分开处理。
@@ -127,7 +128,7 @@ export function collapseQueueLines(lines, completed) {
   }
   for (const id of order) {
     const row = winners.get(id);
-    if (completed.has(id) && row.status === 'todo') {
+    if (completed.has(id) && (row.status === 'todo' || row.status === 'waiting_ack')) {
       winners.set(id, { status: 'done', line: withStatus(row.line, 'done') });
     }
   }

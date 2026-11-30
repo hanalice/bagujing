@@ -51,7 +51,7 @@ describe('process-decide', () => {
       today: '2026-11-17',
     });
     assert.equal(result.action, 'assist');
-    assert.match(result.backlog, /\| P1 \| fix \| qa_failed \| assist \| todo \| 10 \|/);
+    assert.match(result.backlog, /\| P1 \| fix \| qa_failed \| assist \| todo \| 10 \| high \|/);
     assert.equal(result.state.reasons.qa_failed.itemId, 'P1');
     assert.equal(result.state.reasons.qa_failed.countAtAction, 3);
   });
@@ -74,7 +74,7 @@ describe('process-decide', () => {
       today: '2026-11-18',
     });
     assert.equal(second.action, 'pending');
-    assert.match(second.backlog, /\| P1 \| fix \| qa_failed \| assist \| todo \| 10 \|/);
+    assert.match(second.backlog, /\| P1 \| fix \| qa_failed \| assist \| todo \| 10 \| high \|/);
     assert.match(second.backlog, /原因 qa_failed 反复出现且次数没有下降/);
     assert.doesNotMatch(second.backlog, /\| auto \| todo \|/);
   });
@@ -121,7 +121,7 @@ describe('process-decide', () => {
       today: '2026-11-29',
     });
     assert.equal(decided.action, 'assist');
-    assert.match(decided.backlog, /\| P1 \| fix \| backlog_reconcile_failed \| assist \| todo \|/);
+    assert.match(decided.backlog, /\| P1 \| fix \| backlog_reconcile_failed \| assist \| todo \| \d+ \| high \|/);
     assert.match(decided.backlog, /必须还原暂存并发信/);
 
     const scripts = path.resolve(import.meta.dirname, '../../../scripts/automation');
