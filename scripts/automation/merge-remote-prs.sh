@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # 脚本名称: merge-remote-prs.sh
-# 脚本作用: 独立决定并合并远端未合入的周扫描 / 日修 PR。不读取 backlog，不改 daily-fix 选任务逻辑。
+# 脚本作用: 独立决定并合并远端未合入的周扫描 / 日修 PR。不读取选任务逻辑。
 # 使用方式:
 #   ./scripts/automation/merge-remote-prs.sh
 # 退出码:
-#   0  没有待处理 PR，或已按规则合并并快进本地 main。调用方可开新一轮日修。
-#   1  日修 PR 不能合并（多于一条、qa 未过、冲突、状态未知）或周扫描合并失败。调用方不得开新任务。
+#   0  没有待处理 Ready∧low PR，或已按规则合并并快进本地 main。调用方可开新一轮日修。
+#   1  Ready∧low 日修 PR 不能合并（多于一条、qa 未过、冲突、状态未知）或周扫描合并失败。
 # 规则:
 #   chore/weekly-scan-<日期>  不看 qa，可合并则直接 merge。
-#   auto-fix/<id>-<日期>、auto-feat/<id>-<日期>
-#     0 条：不处理
-#     多于 1 条：一条都不合，退出 1（避免并发日修互相覆盖队列表）
-#     1 条且检查名 qa 为 SUCCESS、GitHub 判定可合并：merge
-#     1 条但只有 docs/backlog.md 冲突：按 done 胜出规则收回后再 merge
-#     其余：一条都不合，退出 1
+#   auto-fix|feat：
+#     只处理 isDraft=false 且 backlog risk=low 的 PR（Ready∧low）。
+#     Draft / risk=high（缺省 high）跳过，不挡飞轮、永不自动合。
+#     Ready∧low 0 条：不处理
+#     Ready∧low 多于 1 条：一条都不合，退出 1
+#     恰好 1 条且 qa SUCCESS、可合并：merge
+#     仅 docs/backlog.md 冲突：按 done 胜出规则收回后再 merge
 # ==============================================================================
 
 set -euo pipefail
@@ -25,13 +26,14 @@ cd "$PROJECT_ROOT"
 
 die() { echo "❌ $*" >&2; exit 1; }
 
-# 确认 gh 已登录。本脚本的合并与状态查询都走 gh。
+# shellcheck source=lib/backlog-queue.sh
+source "$AUTOMATION_DIR/lib/backlog-queue.sh"
+
 require_gh() {
   command -v gh >/dev/null 2>&1 || die "未找到 gh CLI"
   gh auth status -h github.com >/dev/null 2>&1 || die "gh 未登录，无法查看或合并 PR"
 }
 
-# 工作区必须干净，并快进到 origin/main。合并结果要落在这条基线上。
 ensure_clean_main() {
   [ -z "$(git status --porcelain)" ] || die "工作区有未提交改动，请先处理干净再合并远端 PR"
   local attempt=1
@@ -45,26 +47,28 @@ ensure_clean_main() {
   git merge --ff-only origin/main
 }
 
-# 把刚合并的 origin/main 快进到本地。
 ff_main() {
   git fetch origin
   git merge --ff-only origin/main
 }
 
-# 列出开放 PR。$1 为 jq 过滤表达式，输出 number、url、headRefName，按创建时间从早到晚。
-list_open() {
-  local filter="$1"
+# 列出开放 PR。输出 number、url、headRefName、isDraft（true/false），按创建时间从早到晚。
+list_open_auto() {
   gh pr list --base main --state open --limit 100 \
-    --json number,url,headRefName,createdAt \
-    --jq "[.[] | select(.headRefName | test(\"${filter}\"))] | sort_by(.createdAt) | .[] | [.number, .url, .headRefName] | @tsv"
+    --json number,url,headRefName,createdAt,isDraft \
+    --jq '[.[] | select(.headRefName | test("^auto-(fix|feat)/[a-z][0-9]+-[0-9]{8}$"))] | sort_by(.createdAt) | .[] | [.number, .url, .headRefName, (.isDraft|tostring)] | @tsv'
 }
 
-# 读取 GitHub 的 mergeable：MERGEABLE / CONFLICTING / UNKNOWN。
+list_open_weekly() {
+  gh pr list --base main --state open --limit 100 \
+    --json number,url,headRefName,createdAt,isDraft \
+    --jq '[.[] | select(.headRefName | test("^chore/weekly-scan-[0-9]{8}$"))] | sort_by(.createdAt) | .[] | [.number, .url, .headRefName] | @tsv'
+}
+
 pr_mergeable() {
   gh pr view "$1" --json mergeable -q .mergeable
 }
 
-# 日修 PR 的 qa 检查结论：pass / pending / fail / missing。只看这一次，不等待。
 pr_qa_verdict() {
   gh pr view "$1" --json statusCheckRollup --jq '
     def qa: [.statusCheckRollup[]? | select(.name == "qa" or .name == "QA / qa")];
@@ -76,8 +80,16 @@ pr_qa_verdict() {
   '
 }
 
-# 用 merge commit 合入并删除远端分支，然后快进本地 main。
-# 删除分支失败但 PR 已是 MERGED 时仍快进，避免合入成功却被当成失败。
+# 该 auto 分支对应 backlog risk 是否为 low（可进自动合车道）。
+pr_is_auto_low() {
+  local head="$1"
+  local id risk
+  id="$(backlog_id_from_auto_branch "$head")"
+  [ -n "$id" ] || return 1
+  risk="$(backlog_read_risk "$id")"
+  [ "$risk" = "low" ]
+}
+
 merge_and_ff() {
   local url="$1"
   local state
@@ -90,10 +102,9 @@ merge_and_ff() {
   echo "✅ 已合并并快进 main：$url"
 }
 
-# 周扫描没有 qa 门禁。能合并就合，冲突或状态未知则失败退出。
 merge_weekly_scans() {
   local raw line number url head mergeable
-  raw="$(list_open '^chore/weekly-scan-[0-9]{8}$')"
+  raw="$(list_open_weekly)"
   while IFS=$'\t' read -r number url head; do
     [ -n "${number:-}" ] || continue
     mergeable="$(pr_mergeable "$url")"
@@ -112,8 +123,6 @@ merge_weekly_scans() {
   done <<< "$raw"
 }
 
-# 仅 docs/backlog.md 冲突时，用两边的队列表和修订记录收回后再推回 PR 分支。
-# 契约或其它文件有分歧则失败，不替人改那些章节。
 resolve_backlog_conflict() {
   local head="$1"
   local work
@@ -142,27 +151,37 @@ resolve_backlog_conflict() {
   return "$code"
 }
 
-# 日修 PR：0 条跳过；多于 1 条全部留下；恰好 1 条且 qa 已通过才合并。
+# 仅 Ready∧low：0 条跳过；多于 1 条全部留下；恰好 1 条且 qa 已通过才合并。
+# high / Draft 只打印跳过，不占槽、不失败。
 merge_auto_prs() {
-  local -a rows=()
-  local raw line number url head verdict mergeable
-  raw="$(list_open '^auto-(fix|feat)/[a-z][0-9]+-[0-9]{8}$')"
-  while IFS= read -r line; do
-    [ -n "$line" ] || continue
-    rows+=("$line")
+  local -a ready_low=()
+  local raw line number url head is_draft
+  raw="$(list_open_auto)"
+  while IFS=$'\t' read -r number url head is_draft; do
+    [ -n "${number:-}" ] || continue
+    if [ "$is_draft" = "true" ]; then
+      echo "ℹ️ 跳过 Draft 旁路 #$number $head（不占自动槽）"
+      continue
+    fi
+    if ! pr_is_auto_low "$head"; then
+      echo "ℹ️ 跳过 high/未标 low #$number $head（永不自动合；不占自动槽）"
+      continue
+    fi
+    ready_low+=("$number"$'\t'"$url"$'\t'"$head")
   done <<< "$raw"
 
-  if [ "${#rows[@]}" -eq 0 ]; then
-    echo "ℹ️ 没有未合并的日修 PR"
+  if [ "${#ready_low[@]}" -eq 0 ]; then
+    echo "ℹ️ 没有 Ready∧low 的日修 PR 需要自动合并"
     return 0
   fi
-  if [ "${#rows[@]}" -gt 1 ]; then
-    echo "❌ 未合并的日修 PR 多于 1 条，不自动挑选：" >&2
-    printf '  %s\n' "${rows[@]}" >&2
+  if [ "${#ready_low[@]}" -gt 1 ]; then
+    echo "❌ Ready∧low 日修 PR 多于 1 条，不自动挑选：" >&2
+    printf '  %s\n' "${ready_low[@]}" >&2
     exit 1
   fi
 
-  IFS=$'\t' read -r number url head <<< "${rows[0]}"
+  IFS=$'\t' read -r number url head <<< "${ready_low[0]}"
+  local verdict mergeable
   verdict="$(pr_qa_verdict "$url")"
   case "$verdict" in
     pass) ;;
@@ -177,7 +196,7 @@ merge_auto_prs() {
   mergeable="$(pr_mergeable "$url")"
   case "$mergeable" in
     MERGEABLE)
-      echo "🔀 合并日修 #$number $head（qa 已通过）"
+      echo "🔀 合并日修 #$number $head（Ready∧low 且 qa 已通过）"
       merge_and_ff "$url"
       ;;
     CONFLICTING)

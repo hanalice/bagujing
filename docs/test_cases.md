@@ -1260,6 +1260,7 @@ C22 合入后 problems 关键字召回主路径改为 FTS（失败回退 LIKE）
 | UT-SPLIT-05 | 一过一否未改版 → revise | 一评 PASS、一评 FAIL，尚未改版。 | `action === 'revise'`。 |
 | UT-SPLIT-06 | 改版后仍非 2/2 → reject | `revisionUsed=true` 且仍非双 PASS。 | `action === 'reject'`。 |
 | UT-SPLIT-07 | 未知结论不当 PASS | 一评无 `VERDICT`、一评 PASS。 | `action === 'revise'`（不得 adopt）。 |
+| UT-SPLIT-08 | CHECK-6 否决乱标 low | 评委输出 `CHECK-6: FAIL` 与 `FAIL_CODES: 6`。 | `verdict === 'FAIL'` 且 `failCodes` 含 `6`。 |
 
 ### 2.51 流水线日志解析：NDJSON + 近日 cron 摘要 → reason 聚类提案（F11）（`backend/src/tests/process-log-parse.test.js` → `scripts/automation/` 可单测纯函数；可与未来 CLI 同文件导出）
 
@@ -1310,7 +1311,7 @@ C22 合入后 problems 关键字召回主路径改为 FTS（失败回退 LIKE）
 **做**：
 
 1. 在 `scripts/automation/` 存在可 `import`/`require` 的写入函数（契约建议名 `applyLogProposals` / `writeProposalsToProcessBacklog`，实现别名须在测码注释写明）。签名至少接受：`proposals: Array`（F11 形态：`reason`、现象、`level`∈{`assist`,`pending`}、推荐动作）、`processBacklogMarkdown: string`（或指向临时 `process-backlog.md` 的路径）；返回 `{ markdown: string, action: 'assist'|'pending'|'skip'|'none'|… }`（字段名以实现为准，测码注释写明）。
-2. **`level === 'assist'`**（或等价）：在 `## 队列表` 追加一行，列形态对齐现网队列表：`| ID | 类型 | 来源 | 分级 | 状态 | 优先级 | 任务 |`——其中**来源列**精确等于提案 `reason`；**分级**为 `assist`；**状态**为 `todo`；**任务列**须同时含现象与推荐动作的可判定子串（可拼接，不得空任务列）。
+2. **`level === 'assist'`**（或等价）：在 `## 队列表` 追加一行，列形态对齐现网队列表：`| ID | 类型 | 来源 | 分级 | 状态 | 优先级 | risk | 任务 |`——其中**来源列**精确等于提案 `reason`；**分级**为 `assist`；**状态**为 `todo`；**risk** 可写 `high`（缺省亦视同 high）；**任务列**须同时含现象与推荐动作的可判定子串（可拼接，不得空任务列）。
 3. **`level === 'pending'`**（或等价）：在 `## 待决` 追加一行（表头：`ID | 提出日 | 角色 | 问题 | 推荐`），问题/推荐列可判定含 `reason` 或现象/推荐语义；日修不读待决——本函数**不得**把 pending 提案写成队列表 `auto`/`todo` 混入日修可读行（除非契约另有显式映射且测码注释写明；默认锁：pending → 仅待决节）。
 4. **已有同 `reason` 且状态为 `todo` 的队列表行**：跳过追加；**不得**改该行优先级数字（「不抢 process-decide 降优先级」）；`action` 为 skip/none 类，差分中该行优先级单元格与调用前全等。
 5. 单次写入后，对返回 markdown（或落盘全文）扫描：本函数**新增**的队列表/待决行**不得**出现 `| auto |` 分级单元格；全文不得因本函数把既有非 auto 行改成 `auto`。
@@ -1442,7 +1443,7 @@ C22 合入后 problems 关键字召回主路径改为 FTS（失败回退 LIKE）
 
 1. 在 `scripts/automation/` 存在可 `import`/`require` 的写入函数（契约建议名 `applyAuditProposals` / `writeProposalsToBusinessBacklog`，实现别名须在测码注释写明）。签名至少接受：`proposals: Array`（F21 形态：`reason`、现象、`level === 'assist'`、推荐动作；可含计数/占比但本函数可不依赖）、`backlogMarkdown: string`（或指向临时 `docs/backlog.md` 的路径）；返回 `{ markdown: string, action: 'priority'|'assist'|'skip'|'none'|… }`（字段名以实现为准，测码注释写明）。
 2. **已有可关联 `todo` 行**（关联规则：队列表来源列/任务列可判定匹配提案 `reason`，或实现声明的同主题键；测码注释写明）：**仅**调整该行**优先级**正整数单元格；分级/状态/任务列原文保持；**不得**把分级改成 `auto`。优先级调整的绝对值步长 ≤ 实现写死硬上限 `MAX_PRIORITY_STEP`（有限正整数；对齐队列表惯例步长 10 时建议默认 `10`，测码注释锁死常量名与值）；禁止一次把 `80` 直接改成 `10` 这类跨多档乱跳（`|old - new|` 必须 `<= MAX_PRIORITY_STEP`，且 `new` 仍为正整数）。
-3. **无关联项**：在 `## 队列表` 追加一行，列形态对齐现网：`| ID | 类型 | 来源 | 分级 | 状态 | 优先级 | 任务 |`——**来源列**为 `audit` **或**提案 `reason`（实现选定后测码注释锁死，二者皆合法）；**分级**为 `assist`；**状态**为 `todo`；**优先级**为正整数；**任务列**须同时含现象与推荐动作的可判定子串（可拼接，不得空任务列）。
+3. **无关联项**：在 `## 队列表` 追加一行，列形态对齐现网：`| ID | 类型 | 来源 | 分级 | 状态 | 优先级 | risk | 任务 |`——**来源列**为 `audit` **或**提案 `reason`（实现选定后测码注释锁死，二者皆合法）；**分级**为 `assist`；**状态**为 `todo`；**优先级**为正整数；**risk** 可写 `high`；**任务列**须同时含现象与推荐动作的可判定子串（可拼接，不得空任务列）。
 4. **已有同 `reason`/同主题且状态为 `todo` 的队列表行**（且本调用语义为「追加草案」而非「调优先级」路径，或关联项已存在但提案未要求再调、或实现对「已存在」统一 skip）：跳过追加第二行；**不**把分级改成 `auto`；`action` 为 skip/none 类。若走「调优先级」路径，则适用上条步长上限，仍不得追加重复行。
 5. **`done` / `split` 行**：**不得**被本函数改写（优先级、分级、状态、任务列均与调用前全等）；不得因同 `reason` 文案出现在已完成行而误改或误删。
 6. 单次写入后，对返回 markdown（或落盘全文）扫描：本函数**新增**的队列表行**不得**出现 `| auto |` 分级单元格；全文不得因本函数把既有非 auto 行改成 `auto`。

@@ -99,17 +99,23 @@ build_scan_prompt() {
 
 ## 唯一交付
 只改 \`docs/backlog.md\`：
-1. 能冻契约的缺口：写入「队列表」为 \`auto\` + \`todo\`，并在「契约冻结」增加 \`### <ID>\`（做 / 不做 / residual）。队列表列序为 \`| ID | 类型 | 来源 | 分级 | 状态 | 优先级 | 任务 |\`。新行追加在表尾，禁止挪动已有行，也禁止改已有行的优先级。新行优先级为当前表中已有正整数优先级的最大值 + 10；表中还没有数字时写 10。数字越小越先做。
+1. 能冻契约的缺口：写入「队列表」为 \`auto\` + \`todo\`，并在「契约冻结」增加 \`### <ID>\`（做 / 不做 / residual）。队列表列序为 \`| ID | 类型 | 来源 | 分级 | 状态 | 优先级 | risk | 任务 |\`（**必须填 risk：low|high**）。新行追加在表尾，禁止挪动已有行，也禁止改已有行的优先级/risk。新行优先级为当前表中已有正整数优先级的最大值 + 10；表中还没有数字时写 10。数字越小越先做。
 2. 必须叫人的缺口：写入「待决」表（不是 auto）。格式：\`| ID | 提出日(今天 YYYY-MM-DD) | 角色 | 一句话问题 | 推荐 |\`
 3. 已逾期的待决（提出日 ≤ $CUTOFF）：按「推荐」落盘（写入队列表+契约或 assist/manual），并从待决表删掉该行。
 4. 「修订记录」追加一行。
 
+## risk 初标（与 auto/assist/manual 正交；缺省=high）
+- **强制 high**：HMAC/JWT/CORS/配额/限流/nonce/密钥或 env 默认值；chat/generate 形状、SSE、Prompt 槽；schema/迁移、审计字段语义、消毒白名单放宽；qa-report/hooks/merge 脚本。
+- **允许 low**：纯文档对齐（文档测锁）；窄 fix 且单测能锁死、不动上列面；文案/日志降噪；「不做」写死的局部重构。
+- **吃不准**：写成 \`assist\` 或 \`auto\`+\`high\`——**禁止默认 low**。
+- \`auto\`=能否无人做；\`risk\`=做完能否无人合（low→Ready 自动合；high→Draft 旁路）。
+
 ## 角色路由（每条最多请一个角色，先读对应 SKILL.md 再定级）
-- 鉴权、消毒、签名、哈希、注入 → \`$SKILLS_DIR/security_expert/SKILL.md\`（Security）
-- 接口形状、前后端契约、检索/FTS → \`$SKILLS_DIR/system_architect/SKILL.md\`（Architect）
-- 限流、Redis、env、部署 → \`$SKILLS_DIR/devops_expert/SKILL.md\`（DevOps）：代码切片可 auto；生产开关保持 manual，**不要**写入待决
+- 鉴权、消毒、签名、哈希、注入 → \`$SKILLS_DIR/security_expert/SKILL.md\`（Security）；可 auto 时 risk 须 **high**
+- 接口形状、前后端契约、检索/FTS → \`$SKILLS_DIR/system_architect/SKILL.md\`（Architect）；涉及协议/schema 时 risk **high**
+- 限流、Redis、env、部署 → \`$SKILLS_DIR/devops_expert/SKILL.md\`（DevOps）：代码切片可 auto+high；生产开关保持 manual，**不要**写入待决
 - 产品表现分叉（渲染形态、N 轮多少） → \`$SKILLS_DIR/project_manager/SKILL.md\`（PM）：几乎总是待决
-- lint、缺测、死 import、文档漂移 → **不读角色**，直接 auto
+- lint、缺测、死 import、文档漂移 → **不读角色**，可 auto；仅文档/窄测可 low，否则 high
 
 ## 什么时候才写入待决（其它情况不要叫人）
 1. 产品分叉：两个都能冻的方案。
@@ -199,6 +205,28 @@ fi
 while IFS= read -r new_id; do
   [ -n "$new_id" ] || continue
   backlog_contract_frozen "$new_id" || die "新 auto 项 $new_id 缺少契约冻结（### $new_id 须含做 / 不做 / residual）"
+  risk_cell="$(awk -F'|' -v id="$new_id" '
+    function trim(s){gsub(/^[[:space:]]+|[[:space:]]+$/,"",s);return s}
+    /^##[[:space:]]/ { in_queue=($0~/队列表/); next }
+    !in_queue { next }
+    /^\|[[:space:]]*[A-Z][0-9]+[[:space:]]*\|/ && trim($2)==id { print trim($8); exit }
+  ' "$BACKLOG_PATH")"
+  case "$(printf '%s' "$risk_cell" | tr '[:upper:]' '[:lower:]')" in
+    low|high) ;;
+    *) die "新 auto 项 $new_id 须显式填写 risk=low|high（当前为空或非法，禁止默许后当 low）" ;;
+  esac
+  if [ "$(backlog_normalize_risk "$risk_cell")" = "low" ]; then
+    task_cell="$(awk -F'|' -v id="$new_id" '
+      function trim(s){gsub(/^[[:space:]]+|[[:space:]]+$/,"",s);return s}
+      /^##[[:space:]]/ { in_queue=($0~/队列表/); next }
+      !in_queue { next }
+      /^\|[[:space:]]*[A-Z][0-9]+[[:space:]]*\|/ && trim($2)==id { print trim($9); exit }
+    ' "$BACKLOG_PATH")"
+    if printf '%s\n%s' "$task_cell" "$(backlog_collect_context "$new_id" "")" | grep -Eiq \
+      'HMAC|JWT|CORS|配额|限流|nonce|密钥|AI_REQUIRE|OPENAI_|schema|迁移|审计字段|白名单|SSE|Prompt|qa-report|merge-remote|githook|commit-msg'; then
+      die "新 auto 项 $new_id 触及强制 high 面，禁止标 risk=low"
+    fi
+  fi
 done <<< "$NEW_IDS"
 
 PENDING_COUNT="$(backlog_list_pending_rows | sed '/^$/d' | grep -c . || true)"

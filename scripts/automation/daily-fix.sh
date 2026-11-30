@@ -47,6 +47,7 @@ RUN_QA=""
 RUN_RECORD=1
 _record_daily_fix() {
   local code=$?
+  rm -f "${MSG_FILE:-}"
   [ "$RUN_RECORD" = "1" ] || return 0
   local reason="${RUN_REASON:-}"
   if [ -z "$reason" ]; then
@@ -96,11 +97,21 @@ done
 
 agent_prepare_cli_path
 agent_resolve_engine
-# 已有未合并的日修 PR 时不再开下一条。四条 PR 从同一版队列切开后，人工解决 backlog 冲突会把 done 写回 todo。
+# 仅 Ready∧low 占自动槽；Draft / high 旁路不挡下一条 low（方案 B）。
 if [ "$DO_PUSH" = "1" ] && [ "${ALLOW_CONCURRENT_AUTO:-}" != "1" ] && command -v gh >/dev/null 2>&1; then
-  OPEN_AUTO="$(gh pr list --base main --state open --limit 20 --json headRefName --jq '[.[] | select(.headRefName | test("^auto-(fix|feat)/"))] | .[].headRefName' 2>/dev/null || true)"
-  if [ -n "$OPEN_AUTO" ]; then
-    die "已有未合并的日修 PR，拒绝再开一条：${OPEN_AUTO//$'\n'/, }"
+  OPEN_READY_LOW=""
+  while IFS=$'\t' read -r head is_draft; do
+    [ -n "${head:-}" ] || continue
+    [ "$is_draft" = "true" ] && continue
+    id="$(backlog_id_from_auto_branch "$head")"
+    [ -n "$id" ] || continue
+    [ "$(backlog_read_risk "$id")" = "low" ] || continue
+    OPEN_READY_LOW="${OPEN_READY_LOW}${OPEN_READY_LOW:+, }${head}"
+  done < <(gh pr list --base main --state open --limit 50 \
+    --json headRefName,isDraft \
+    --jq '[.[] | select(.headRefName | test("^auto-(fix|feat)/"))] | .[] | [.headRefName, (.isDraft|tostring)] | @tsv' 2>/dev/null || true)
+  if [ -n "$OPEN_READY_LOW" ]; then
+    die "已有 Ready∧low 日修 PR，拒绝再开一条：$OPEN_READY_LOW"
   fi
 fi
 if [ "$QUEUE" = "process" ]; then
@@ -116,9 +127,10 @@ fi
 ROW="$(backlog_read_row "$TASK_ID" "$LEVEL")"
 [ -n "$ROW" ] || die "队列中没有可执行任务（--task='$TASK_ID' --level='$LEVEL'）"
 
-IFS=$'\t' read -r ID ITEM_TYPE SOURCE_ID ROW_LEVEL STATUS TASK_TEXT <<< "$ROW"
+IFS=$'\t' read -r ID ITEM_TYPE SOURCE_ID ROW_LEVEL STATUS TASK_TEXT ITEM_RISK <<< "$ROW"
+ITEM_RISK="$(backlog_normalize_risk "${ITEM_RISK:-}")"
 
-[ "$STATUS" = "todo" ] || die "$ID 状态为 $STATUS，不能执行（split 父项请改做子项）"
+[ "$STATUS" = "todo" ] || die "$ID 状态为 $STATUS，不能执行（waiting_ack 等人手合；split 父项请改做子项）"
 if [ "$ROW_LEVEL" != "auto" ]; then
   die "$ID 分级为 $ROW_LEVEL。assist/manual 须先拆条子项、写入契约冻结，再把子项改为 auto"
 fi
@@ -128,8 +140,11 @@ fi
 backlog_contract_frozen "$ID" || die "$ID 缺少契约冻结（### $ID 小节须含做 / 不做 / residual），拒绝执行"
 
 RUN_TASK="$ID"
-echo "🎯 任务 $ID [$SOURCE_ID] ($ITEM_TYPE/$ROW_LEVEL): $TASK_TEXT"
+echo "🎯 任务 $ID [$SOURCE_ID] ($ITEM_TYPE/$ROW_LEVEL/risk=$ITEM_RISK): $TASK_TEXT"
 echo "🔧 编码引擎：$ENGINE"
+if [ "$ITEM_RISK" = "high" ]; then
+  echo "⚠️ risk=high：完成后将开 Draft PR、队列表写 waiting_ack，不自动合、不占 Ready∧low 槽"
+fi
 
 # ------------------------------------------------------------------------------
 # 2. 组装 prompt（backlog 契约 + 可选内部 HLD 背景）
@@ -140,7 +155,6 @@ CONTEXT="$(backlog_collect_context "$ID" "$SOURCE_ID")"
 mkdir -p "$LOG_DIR"
 MSG_FILE="$LOG_DIR/.daily-fix-commit-msg"
 rm -f "$MSG_FILE"
-trap 'rm -f "$MSG_FILE"' EXIT
 
 spec_doc_changed() {
   git_sandbox_list_paths | grep -qx 'docs/test_cases.md'
@@ -220,6 +234,7 @@ build_prompt() {
 - 队列编号：$ID
 - 类型：$ITEM_TYPE
 - 来源：$SOURCE_ID
+- risk：$ITEM_RISK（只读；禁止改队列表 risk 列）
 - 任务描述：$TASK_TEXT
 
 ## 公开队列与契约（$BACKLOG_PATH）及可选内部 HLD 原文
@@ -234,7 +249,7 @@ $CONTEXT
 1. 只做这一个任务，不要顺手改无关代码、不要重排格式、不要升级依赖。
 2. 必须同步 \`docs/test_cases.md\` 与可执行单测；只写测试不改文档、或只改文档不写测试，均视为未完成。
 3. 后端测试命令是 \`cd backend && npm test\`（node:test），自己跑一遍确认通过。
-4. 不要修改 \`docs/backlog.md\` 或 \`docs/internal/\`，状态回写由调用方脚本负责。
+4. 不要修改 \`docs/backlog.md\` 或 \`docs/internal/\`（含状态与 **risk 列**），回写由调用方脚本负责。
 5. 不要执行任何 git 命令（add / commit / push / checkout 一律禁止）。
 6. 完成后，把**完整的提交信息**（标题加正文）写入文件 $MSG_FILE，格式必须满足
    docs/git-commit-convention.md 与 .githooks/commit-msg 的校验，否则提交会被拦下：
@@ -345,9 +360,10 @@ $CONTEXT
 2. \`docs/test_cases.md\` 是否先登记了本任务的用例（ID、场景、可判定预期结果）。只有测试代码、没有文档行，必须 FAIL。
 3. 新增测试的 \`it()\` 标题是否包含文档中的用例 ID，断言是否与表格预期一致；是否锁住真正风险（例如把「失败应回补」测成正确行为，必须 FAIL）。
 4. 测试全绿不等于任务完成。实现与 backlog 契约不一致，即使测试通过也判 FAIL。
-5. 禁止改 \`docs/backlog.md\`（状态回写由脚本负责）。若 diff 含该文件，必须 FAIL。
+5. 禁止改 \`docs/backlog.md\`（含 risk 列；状态回写由脚本负责）。若 diff 含该文件，必须 FAIL。
+6. **过测捷径 / 弱断言（辅审重点）**：为凑绿而硬编码业务结果、复制期望字符串冒充实现、删除或放宽既有断言、把失败路径改成断言成功行为、引入仅服务测试且上线无调用方的死代码——任一条必须 FAIL。
 
-无人值守：禁止问「请确认」；直接给出审查结论和 REVIEW_VERDICT 行。
+无人值守：禁止问「请确认」；直接给出审查结论和 REVIEW_VERDICT 行。主裁判仍是契约+测试+CI；你只抓「绿了但没做完 / 测文档不同步 / 明显弱断言与捷径」。
 
 ## 输出格式（脚本只认最后一次出现的 REVIEW_VERDICT 行）
 先用中文写理由：对照了完成标准的哪几条、diff 里的证据、测试是否锁住了真正风险。
@@ -498,7 +514,7 @@ git_sandbox_confirm "$ASSUME_YES" || { RUN_REASON=cancelled; exit 0; }
 # ------------------------------------------------------------------------------
 # 6. 回写队列（进 git）后提交
 # ------------------------------------------------------------------------------
-# 丢弃 agent 对队列表的改动，由脚本把本项 todo→done，与实现打进同一个 PR。
+# 丢弃 agent 对队列表的改动；low→done，high→waiting_ack（旁路合入前禁止 done）。
 QUEUE_REL="${BACKLOG_PATH#"$PROJECT_ROOT"/}"
 if git cat-file -e "$BASE_BRANCH:$QUEUE_REL" 2>/dev/null; then
   git checkout "$BASE_BRANCH" -- "$QUEUE_REL"
@@ -506,8 +522,15 @@ fi
 if [ -z "$(git_sandbox_list_paths | grep -v "^${QUEUE_REL}$" || true)" ]; then
   die "除队列文件外没有实现改动，拒绝提交。"
 fi
-backlog_writeback_done "$ID" "$TASK_TEXT" ""
-echo "📄 已将 $ID 在 $QUEUE_REL 标记为 done"
+PR_AS_DRAFT=0
+if [ "$ITEM_RISK" = "high" ]; then
+  backlog_writeback_waiting_ack "$ID" "$TASK_TEXT" "risk=high Draft"
+  echo "📄 已将 $ID 在 $QUEUE_REL 标记为 waiting_ack（high 旁路，未写 done）"
+  PR_AS_DRAFT=1
+else
+  backlog_writeback_done "$ID" "$TASK_TEXT" ""
+  echo "📄 已将 $ID 在 $QUEUE_REL 标记为 done"
+fi
 
 RUN_STAGE="commit"
 # 提交钩子失败（密钥扫描 / commit-msg / 钩子内 qa）必须记成明确 reason，避免落成 unknown 或 silently 丢记账。
@@ -528,4 +551,7 @@ fi
 if [ "$DO_PUSH" = "1" ]; then
   RUN_PR=true
 fi
-git_sandbox_push_pr "$DO_PUSH" "$MSG_FILE"
+git_sandbox_push_pr "$DO_PUSH" "$MSG_FILE" "" "$PR_AS_DRAFT"
+if [ "$ITEM_RISK" = "high" ] && [ "$DO_PUSH" = "1" ]; then
+  RUN_REASON=waiting_ack
+fi

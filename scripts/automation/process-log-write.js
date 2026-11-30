@@ -236,7 +236,7 @@ export function applyLogProposals(input = {}) {
         : `日志分析提案：${p.reason}`;
       markdown = appendQueueRow(
         markdown,
-        `| ${id} | fix | ${p.reason} | assist | todo | ${priority} | ${task} |`,
+        `| ${id} | fix | ${p.reason} | assist | todo | ${priority} | high | ${task} |`,
       );
       applied.assist += 1;
       if (!wroteRevision) {

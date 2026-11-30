@@ -65,4 +65,12 @@ describe('split-review', () => {
     });
     assert.equal(d.action, 'revise');
   });
+
+  it('UT-SPLIT-08: CHECK-6 否决乱标 low 可计入 FAIL_CODES', () => {
+    const r = parseReviewerOutput(
+      'CHECK-6: FAIL\nVERDICT: FAIL\nFAIL_CODES: 6\n',
+    );
+    assert.equal(r.verdict, 'FAIL');
+    assert.deepEqual(r.failCodes, [6]);
+  });
 });

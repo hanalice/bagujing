@@ -7,7 +7,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /** 不拿来改队列的结局。 */
-const IGNORED_REASONS = new Set(['ok', 'empty_queue', 'already_running', 'dry_run', 'cancelled']);
+const IGNORED_REASONS = new Set([
+  'ok',
+  'empty_queue',
+  'already_running',
+  'dry_run',
+  'cancelled',
+  // high 旁路成功落 Draft，等人手合；不是流水线故障
+  'waiting_ack',
+]);
 
 /** 计入的运行种类。 */
 const COUNTED_KINDS = new Set(['daily-fix', 'weekly-scan', 'daily-fix-cron', 'weekly-scan-cron']);
@@ -76,7 +84,7 @@ export function minTodoPriority(markdown) {
     if (/^##\s/.test(line)) inQueue = /^##\s*队列表/.test(line);
     if (!inQueue || !/^\|\s*[A-Z][0-9]+\s*\|/.test(line)) continue;
     const cells = line.split('|').map((cell) => cell.trim());
-    // 1 ID, 2 类型, 3 来源, 4 分级, 5 状态, 6 优先级, 7 任务
+    // 1 ID … 5 状态 6 优先级 7 risk 8 任务
     if (cells[5] !== 'todo') continue;
     if (/^[0-9]+$/.test(cells[6])) {
       const n = Number(cells[6]);
@@ -248,7 +256,7 @@ export function decide(input) {
     const task = REASON_TASK[top.reason] || REASON_TASK.unknown;
     backlog = appendQueueRow(
       backlog,
-      `| ${itemId} | fix | ${top.reason} | assist | todo | ${priority} | ${task} |`,
+      `| ${itemId} | fix | ${top.reason} | assist | todo | ${priority} | high | ${task} |`,
     );
     backlog = appendRevision(backlog, input.today, `追加 assist ${itemId}（${top.reason} 达 ${top.count} 次）`);
   } else if (String(existing.priority) !== String(priority)) {

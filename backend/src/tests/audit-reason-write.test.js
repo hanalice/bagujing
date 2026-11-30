@@ -33,9 +33,9 @@ const TEMPLATE = `# 工程待办队列
 
 ## 队列表
 
-| ID  | 类型 | 来源  | 分级   | 状态  | 优先级 | 任务 |
-| --- | -- | --- | ---- | --- | --- | -- |
-| Z1 | fix | other | assist | todo | 90 | 无关占位 |
+| ID  | 类型 | 来源  | 分级   | 状态  | 优先级 | risk | 任务 |
+| --- | -- | --- | ---- | --- | --- | ---- | -- |
+| Z1 | fix | other | assist | todo | 90 | high | 无关占位 |
 
 ## 修订记录
 
@@ -58,7 +58,8 @@ function countRelatedTodo(markdown, reason) {
     if (!inQueue || !/^\|\s*[A-Z][0-9]+\s*\|/.test(line)) continue;
     const cells = line.split('|').map((c) => c.trim());
     if (cells[5] !== 'todo') continue;
-    if (cells[3] === reason || (cells[7] || '').includes(reason)) n += 1;
+    const task = cells.length >= 10 ? (cells[8] || '') : (cells[7] || '');
+    if (cells[3] === reason || task.includes(reason)) n += 1;
   }
   return n;
 }
@@ -71,7 +72,8 @@ function relatedTodoLine(markdown, reason) {
     if (!inQueue || !/^\|\s*[A-Z][0-9]+\s*\|/.test(line)) continue;
     const cells = line.split('|').map((c) => c.trim());
     if (cells[5] !== 'todo') continue;
-    if (cells[3] === reason || (cells[7] || '').includes(reason)) return line;
+    const task = cells.length >= 10 ? (cells[8] || '') : (cells[7] || '');
+    if (cells[3] === reason || task.includes(reason)) return line;
   }
   return null;
 }

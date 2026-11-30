@@ -135,12 +135,42 @@ flowchart TD
 
 - 配置：本机 `~/.config/bagujing/automation-notify.env` 或 `scripts/automation/automation-notify.env.local`（见 `automation-notify.env.example`，**勿提交密钥**）。
 - 试发：`./scripts/automation/send-notify-test.sh`。
-- 会发信的原因包括：`empty_queue`、`dirty_worktree`、`backlog_reconcile_failed`、`fetch_failed`、`pr_conflict` / `pr_unmerged`、`qa_failed`、`review_rejected`、`agent_auth`、`agent_unavailable`、`contract_missing`、`scan_rejected`、`split_rejected`、`secret_scan`、`commit_hook_failed`、`split_fallback_pr` / `split_fallback_failed`、`unknown`。
-- 邮件正文带**动态** `taskId`（不写死 F11 等编号）、当天 cron 日志路径、尾部摘录；「请你做的事」只展开**本次 reason**，避免把通用 QA 手册误当成本次原因。`dirty_worktree` 的日志须含 `❌ 脏路径`，邮件摘录认行首 `❌`。
+- 会发信的原因包括：`empty_queue`、`dirty_worktree`、`backlog_reconcile_failed`、`fetch_failed`、`pr_conflict` / `pr_unmerged`、`qa_failed`、`review_rejected`、`agent_auth`、`agent_unavailable`、`contract_missing`、`scan_rejected`、`split_rejected`、`secret_scan`、`commit_hook_failed`、`split_fallback_pr` / `split_fallback_failed`、`waiting_ack`、`unknown`。
+- 邮件正文带**动态** `taskId`（不写死 F11 等编号）、当天 cron 日志路径、尾部摘录；「请你做的事」只展开**本次 reason**，避免把通用 QA 手册误当成本次原因。`dirty_worktree` 的日志须含 `❌ 脏路径`，邮件摘录认行首 `❌`。`waiting_ack` 须带 Draft/分支链接，便于人手合或关掉并改队列。
 - 队列表收回（`reconcile-backlog.sh --commit`）若被钩子取消，必须 `git restore` 掉 `docs/backlog.md` 的暂存和工作区，并记 `backlog_reconcile_failed` 发信。禁止把半截暂存留到次日，让入口只报笼统的 `dirty_worktree`。
 - 提交钩子失败（密钥扫描等）记 `secret_scan` / `commit_hook_failed`，与 `qa_failed` 区分；拆条兜底取号优先分支名 / `.last-daily-fix-task` / 拆条时冻结的首个 auto，避免写回 done 后串到下一条。
 - **单测禁发真信**：`automation_record` 会触发通知；测码须 `AUTOMATION_NOTIFY_DISABLE=1`（见 UT-PROCESS-04），否则 pre-commit 跑单测会读本机 SMTP 误发夹具里的 `S14/qa_failed`。
-- **不发**：成功、`already_running`、用户取消、dry-run。
+- **不发**：成功、`already_running`、用户取消、dry-run。**Ready∧low 自动合成功不发信**；high 旁路进 `waiting_ack` 要发。
+
+---
+
+## 3.6 裁判分工与合入棘轮（risk）
+
+对齐「机器裁判 vs 人裁判」：飞轮继续离人自转；只在高风险加闸。详细列约定见 [`backlog.md`](backlog.md) 文首。
+
+| 角色 | 回答什么 | 现状 |
+| --- | --- | --- |
+| 机器 | 契约是否冻、测/CI 是否绿、拆条格式、risk 是否可自动合 | qa-report、CI、拆条 2/2、本棘轮 |
+| AI 辅审 | 绿了但契约没做完、测文档不同步、明显弱断言/过测捷径 | 日修独立审（不替测试、不替人判 high） |
+| 人 | 值不值得合、有无捷径、歪题改队列 | 只偶看 **high**；一人项目 = 本人账号背书 |
+
+**两条车道**
+
+| 车道 | 条件 | 行为 |
+| --- | --- | --- |
+| 自动 | `auto` + `risk=low` | Ready PR → qa 绿 → `merge-remote-prs` 自动合；全局最多 **1** 条 Ready low |
+| 旁路 | `auto` + `risk=high`（缺省=high） | Draft PR 或仅分支；**永不自动合**；不占自动槽 |
+
+硬约束：
+
+1. 「已有开放 PR 则拒开新日修」与自动合并**只认 Ready ∧ low**。Draft / 旁路 high 不挡下一条 low。
+2. high 合入前队列表**不得**写 `done`（用 `waiting_ack`）；`done` 仅手合进 main 后写（或修订记录「ID 完成」由收回脚本落 done）。
+3. 允许 `1` Ready low + `N` Draft high；禁的是多条会自动合且都改 backlog done 的 Ready low。
+4. high 误标 Ready 也**不自动合**；自动槽计数仍按 Ready∧low，避免堵飞轮。
+5. 人接旁路：通知带 Draft/分支 → 手合，或 close + 改队列（降级/改契约）+ 一句话原因。
+6. **本轮不做**：合入后 audit reason 观察窗（等 F14/F24）；一人项目不上重型 REJECT 状态机。
+
+**周扫**：继续自动合、不加 qa。卡的是「谁能直接标可日修 auto / 谁能标 low」；歪题改队列消化，不 revert 周扫。
 
 ---
 
@@ -176,9 +206,10 @@ flowchart TD
 | 10 | 鉴权 / fetch 自愈 | 缺口 | agent 或 gh 过期则整周停 | 邮件已有；文档写清续期步骤；不在仓库存长活 token |
 | 11 | 待决逾期落盘 | 已有（周扫） | 待决堆积 | 保持 7 天规则；拆条否决进待决后靠人改口径 |
 | 12 | 依赖漏洞月报 | 已有（独立工作流） | 与日修脱节 | 月报合入后**人**把要修的写进 backlog（扫描器不写队列） |
-| 13 | 覆盖率门槛 E15/E16 | assist 等待数字 | 质量闸未合上 | E14 已出报告后，人确认 ≥60% 再改 auto（或拆条评估） |
+| 13 | 覆盖率门槛 E15/E16 | **推进中**：E151 auto+low 补前端≥60%；E15/E16 已提优先级仍 assist+high | 前端约 44% 时不能开 E15 | 先做 E151 → 人确认后升 E15 auto+high → 再升 E16 |
+| 14 | risk 合入棘轮 | **已定稿**（§3.6） | 无分流则要么全自动踩坑、要么全员 ACK 堵飞轮 | 脚本认 Ready∧low；high→Draft+waiting_ack |
 
-**原则**：能自动的自动；不能自动的先拆；拆不过或要拍板的必须**触达人**。禁止为了「全自动」把未冻契约标成 `auto`——那会把飞轮变成无人值守踩坑机。
+**原则**：能自动的自动；不能自动的先拆；拆不过或要拍板的必须**触达人**。禁止为了「全自动」把未冻契约标成 `auto`——那会把飞轮变成无人值守踩坑机。`auto` 管无人做，`risk` 管无人合。
 
 ---
 
@@ -223,3 +254,4 @@ flowchart TD
 | 2026-11-19 | 初版：两环升级为飞轮；写明拆条/通知/流程队列；列出日志分析等自转缺口 |
 | 2026-11-19 | 缺口 #7/#8 登记为 backlog assist F1/F2（优先级 50/55） |
 | 2026-11-26 | 事故：并发日修 PR 的人工合并把 S22 写回 todo，次日又开 PR #103。队列表改为 done 胜出 + 完成记录收回；多于一条日修 PR 不自动合并 |
+| 2026-11-30 | §3.6 裁判分工与 risk 棘轮（方案 B：旁路 high 不堵飞轮）；缺口表补 E151/棘轮；邮件增加 `waiting_ack` |

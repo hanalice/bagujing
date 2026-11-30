@@ -32,7 +32,7 @@ automation_notify_load_env() {
 # split_fallback_pr：日修失败但已开兜底 PR，仍需人知悉（看 PR / 日志）。
 automation_notify_needed() {
   case "$1" in
-    empty_queue|dirty_worktree|backlog_reconcile_failed|fetch_failed|pr_conflict|pr_unmerged|qa_failed|review_rejected|agent_auth|agent_unavailable|contract_missing|scan_rejected|split_rejected|split_fallback_failed|split_fallback_pr|secret_scan|commit_hook_failed|unknown)
+    empty_queue|dirty_worktree|backlog_reconcile_failed|fetch_failed|pr_conflict|pr_unmerged|qa_failed|review_rejected|agent_auth|agent_unavailable|contract_missing|scan_rejected|split_rejected|split_fallback_failed|split_fallback_pr|secret_scan|commit_hook_failed|waiting_ack|unknown)
       return 0
       ;;
     *)
@@ -52,6 +52,7 @@ automation_notify_reason_zh() {
     pr_unmerged) printf '%s' '仍有未合并的日修 PR：今日未开新任务' ;;
     qa_failed) printf '%s' '质量门禁失败且返修未过' ;;
     review_rejected) printf '%s' '审核未通过且返修用尽' ;;
+    waiting_ack) printf '%s' 'high 旁路已开 Draft，请人手合或关掉并改队列' ;;
     agent_auth) printf '%s' 'cursor-agent / gh 登录态失效' ;;
     agent_unavailable) printf '%s' '编码 agent 后端不可用（Error: [unavailable]），非任务本身失败' ;;
     contract_missing) printf '%s' '条目缺少契约冻结三行' ;;
@@ -116,6 +117,10 @@ automation_notify_action_for_reason() {
       ;;
     review_rejected)
       printf '%s\n' "- 看独立审核缺口列表，补实现/用例后再跑。"
+      ;;
+    waiting_ack)
+      printf '%s\n' "- 打开 Draft PR：值不值得合则 gh pr ready && merge（或直接 merge）；否决则 close + 改队列（降级/改契约）并写一句原因。"
+      printf '%s\n' "- 手合进 main 后再把队列表 waiting_ack 改为 done（或写修订记录「ID 完成」让收回脚本落 done）。"
       ;;
     contract_missing)
       printf '%s\n' "- 给条目补齐 ### 契约三行（做 / 不做 / residual）。"
