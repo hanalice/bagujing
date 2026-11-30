@@ -33,6 +33,7 @@
 - **有 Redis 时日配额预扣/回补走 Redis (S13)**：`checkAndConsumeQuota` / `adjustQuotaTokens` 在存在 Redis 客户端时，把进程内 `usage.globalRequests` / `usage.globalTokens` / `usage.clients` 日计数改为 Redis 键（按 UTC `nowDayKey` 切分，TTL 覆盖到次日）；预扣、失败/abort 回补、成功按 delta 调整的语义与现内存路径一致。无 Redis 时保持现有 Map。有 `dbPool` 时对 `ai_clients` 限额与 `ai_audit_logs` 按日汇总的校验**保留**。单测注入 mock Redis（风格对齐 **B51/B52**；§2.43 `UT-QUOTA-REDIS-*` / §3.24 `SEC-QUOTA-REDIS-*`）。可同步 `docs/security-ai-guard.md` 清单：将「有 Redis 时日配额计数」标为已完成；「用户/角色配额」仍未完成。**不做**：改默认限额数字；实现月配额；实现用户/角色配额；要求生产必须配置 Redis；真集群压测或改 PM2/Nginx。**residual**：无 Redis 时文档「单进程有效」仍成立；生产是否配 Redis 属运维，不改代码默认连库行为。
 - **对齐 security-ai-guard 月配额措辞 (S14)**：只改公开文档 `docs/security-ai-guard.md`（及锁文档的只读单测，风格对齐 **S8/S11**）：凡「日/月配额」等暗示**月**配额已计数或已有月限额 env 的措辞，改为与代码一致——仅有按 UTC `nowDayKey` 的**日**配额（全局 env + `ai_clients` / 审计汇总）；不得写月限额已落地；文末「配额迁移到 Redis / 配额完全态」若仍含「日/月」字样须改为「日配额」（S13 合入后日计数可 `[x]`，月配额仍未完成）。静态读文档锁约见 §2.45 `UT-DOC-MONTH-*`。**不做**：改 `ai-guard.js` 或任何运行时代码；实现月配额或用户/角色配额；打开签名默认值；抢做 S13 的 Redis 配额实现。**residual**：真要做月限额或用户级配额需另开条目（含产品口径与 schema）；公开文档不写利用步骤。
 - **可选 AI_METRICS_TOKEN 保护 /api/metrics (S16)**：新增可选 env `AI_METRICS_TOKEN`；**非空**时 `GET /api/metrics` 必须携带匹配令牌（`Authorization: Bearer <token>`，或实现选定的等价约定头），否则 HTTP **401** 且响应正文**不得**含 `ai_guard_requests_total` 等指标行；**未设置或空字符串**时保持现网可匿名拉取（既有 `qa-verify.js` **MON-01** 仍过）。单测锁「未配置可匿名 / 已配置缺令牌 401 / 令牌正确 200 且含 `ai_guard_requests_total`」（§2.47 `UT-METRICS-*` / §3.25 `SEC-METRICS-*`）。可同步 `backend/.env.example`、部署文档 §3 与 `docs/security-ai-guard.md` 一句现状（满足 **E17** 三方一致）。**不做**：把未配置时的默认改成强制鉴权；改指标字段名或语义；要求生产必须配置该变量；引入真 Prometheus 集群。**residual**：生产是否设令牌、网络层隔离属运维，不改代码默认开放行为。
+- **getMetrics 导出 latencyBuckets 四档延迟计数 (S21)**：`finalize` 已按耗时累计进程内 `latencyBuckets` 四档（`<1s` / `<3s` / `<10s` / `≥10s`，阈值 1000/3000/10000 ms）；本项要求 `getMetrics()`（及经 `GET /api/metrics` 的正文）把四档导出为 Prometheus 文本计数器（约定名如 `ai_guard_latency_bucket{le="1"}` / `{le="3"}` / `{le="10"}` / `{le="+Inf"}`，或等价固定标签；单测锁关键字与四档数字）。既有 `ai_guard_requests_total` / `ai_guard_tokens_total` / `ai_guard_errors_total` / `ai_guard_rejections_total` 与 **MON-01** / `UT-METRICS-*` **不破**（§2.58 `UT-METRICS-BUCKET-*` / §3.29 `IT-METRICS-BUCKET-*`）。**不做**：接真 Prometheus 集群；改现有请求/Token/拒绝计数器语义；要求生产必须刮取该指标。**residual**：进程内累计，多 worker 不聚合；直方图精确分位另条。
 - **无 Redis 时限流内存 Map 淘汰已过期窗口键 (S17)**：`backend/src/security/ai-guard.js` 在**无 Redis** 走 `takeFixedWindow` 的三条内存限流 Map（`routeClientMinute` / `routeClientHour` / `routeIpMinute`）上，已过期窗口键必须被淘汰——访问时删除重建，并惰性扫掉其它 `now >= resetAt` 的条目，**或**在 `resetAt` 用 `setTimeout` 删除该键（二选一即可）。单测注入假时钟后，过期键不再留在 Map 内（**即使不再 take 同一 key**）（§2.48 `UT-RATE-TTL-*` / §3.26 `SEC-RATE-TTL-*`）。有 Redis 时仍只走现有 `INCR`+TTL（**B51**），本项不改。**不做**：改默认限流数字；改 Redis 键格式；引入真 Redis 集成测；扩大为通用 LRU 框架。**residual**：无 Redis 时限流仍单进程有效；公开表不写刷量步骤。
 - **finalize/reject 审计页上下文贯通 + CORS 页头 (S19)**：`ai-guard.js` 的 `finalize`（allow）与 `reject` 调用 `appendAudit` 时，须带上 middleware 已写入 `req.aiGuard` 的 `actionName`、`pageTitle`、`userAgent`，以及 `pagePath`（非空 `x-page-path` 用其，否则回退 `req.path`）。SQL `page_path` 绑定优先 `payload.pagePath`，缺省再回退 `payload.path`；NDJSON 同步含上述字段。`corsOptions.allowedHeaders` 补齐 `X-Page-Path`、`X-Page-Title`、`X-User-Id`（大小写与现有六头风格一致）。单测见 §2.57 `UT-AUDIT-PAGE-*` / `UT-CORS-*`；安全回归见 §3.27。既有 **S9** identifier 用例（§2.34 / §3.21）不破。**不做**：改表 schema/列名；强制前端必发 `x-page-*`；把这些头当鉴权凭据；改 S9 登录态忽略伪造 `x-user-id`；改 reason 名。**residual**：前端未发 `x-page-path` 时 `page_path` 仍为 API `req.path`；助教/解析是否主动附带页头另条。
 - **前端多层级质量保障体系 (Frontend QA Strategy)**：
@@ -1188,9 +1189,9 @@ C22 合入后 problems 关键字召回主路径改为 FTS（失败回退 LIKE）
 | UT-METRICS-02 | 空字符串：与未配置同，可匿名 | 前置：`process.env.AI_METRICS_TOKEN = ''`（空字符串）；`GET /api/metrics` 无 Authorization。 | 1. HTTP **200**；正文含 `ai_guard_requests_total`；<br>2. 与 UT-METRICS-01 同语义——空串**不得**视为「已启用鉴权」；<br>3. 证明「未设置或空字符串时行为与现网一致」。 |
 | UT-METRICS-03 | 已配置缺令牌：401 且无指标正文 | 前置：`AI_METRICS_TOKEN=metrics-secret-s16`（非空）；`GET /api/metrics` **省略** `Authorization`（及任何等价 metrics 头）。 | 1. HTTP **401**；<br>2. 响应正文**不**含子串 `ai_guard_requests_total`（亦不得泄露完整 Prometheus 多行正文）；<br>3. **不得**调用结果等同于未鉴权的 `res.send(getMetrics())` 成功体。 |
 | UT-METRICS-04 | 已配置错误 Bearer：401 且无指标正文 | 前置：同 UT-METRICS-03 令牌值；请求头 `Authorization: Bearer wrong-token`（与 env 不等）。 | 1. HTTP **401**；<br>2. 正文**不**含 `ai_guard_requests_total`；<br>3. 证明须**匹配**令牌，而非「任意非空 Bearer 即过」。 |
-| UT-METRICS-05 | 已配置正确 Bearer：200 且含 `ai_guard_requests_total` | 前置：`AI_METRICS_TOKEN=metrics-secret-s16`；`Authorization: Bearer metrics-secret-s16`。 | 1. HTTP **200**；<br>2. `Content-Type` 含 `text/plain`；<br>3. 正文含子串 **`ai_guard_requests_total`**（可同时出现 `ai_guard_tokens_total` / `ai_guard_errors_total` / `ai_guard_rejections_total`，字段名与现网 `getMetrics` 一致，本项**不**改名）。 |
+| UT-METRICS-05 | 已配置正确 Bearer：200 且含 `ai_guard_requests_total` | 前置：`AI_METRICS_TOKEN=metrics-secret-s16`；`Authorization: Bearer metrics-secret-s16`。 | 1. HTTP **200**；<br>2. `Content-Type` 含 `text/plain`；<br>3. 正文含子串 **`ai_guard_requests_total`**（可同时出现 `ai_guard_tokens_total` / `ai_guard_errors_total` / `ai_guard_rejections_total`，字段名与现网 `getMetrics` 一致，本项**不**改名）；**S21** 合入后正文还可同时含 `ai_guard_latency_bucket{le=...}` 四档行（或等价固定标签），但本行仍以既有计数器名存在为 PASS，细锁见 §2.58。 |
 | UT-METRICS-06 | 登录 JWT 不得替代 metrics 令牌 | 前置：`AI_METRICS_TOKEN` 非空且为 `metrics-secret-s16`；请求只带合法用户登录票 `Authorization: Bearer <login-jwt>`（claims 为普通用户或 admin，**不等于** `AI_METRICS_TOKEN` 字面）。 | 1. HTTP **401**；<br>2. 正文无 `ai_guard_requests_total`；<br>3. 证明 metrics 门禁校验的是 **`AI_METRICS_TOKEN` 匹配**，不是 `authenticateToken` 会话有效性。 |
-| UT-METRICS-07 | 不做：未配置不得强制鉴权；字段名不变 | 前置：A) 删除 `AI_METRICS_TOKEN` 后重复 UT-METRICS-01；B) 只读 `getMetrics` 输出或本表预期关键字。 | 1. A：匿名仍 200 + `ai_guard_requests_total`（**不**把默认改成强制鉴权）；<br>2. B：成功正文仍使用现网计数器名 `ai_guard_requests_total`（**不**改指标字段名/语义）；<br>3. PASS **不**要求生产必须设置该变量，**不**要求连接真 Prometheus 集群。 |
+| UT-METRICS-07 | 不做：未配置不得强制鉴权；字段名不变 | 前置：A) 删除 `AI_METRICS_TOKEN` 后重复 UT-METRICS-01；B) 只读 `getMetrics` 输出或本表预期关键字。 | 1. A：匿名仍 200 + `ai_guard_requests_total`（**不**把默认改成强制鉴权）；<br>2. B：成功正文仍使用现网计数器名 `ai_guard_requests_total`（**不**改指标字段名/语义；**S21** 只**追加** latency 四档，不得重命名/改语义既有计数器）；<br>3. PASS **不**要求生产必须设置该变量，**不**要求连接真 Prometheus 集群（与 S21 **不做**合取）。 |
 | UT-METRICS-08 | 可同步：env 名进入 example / 部署 §3（E17 方向） | 前置：实现合入后只读 `backend/.env.example` 与 `docs/deployment-and-operations.md` §3 表；对照源码出现 `process.env.AI_METRICS_TOKEN`（或等价读取）。 | 1. `.env.example` 出现键名 **`AI_METRICS_TOKEN`**（可为注释说明「可选」）；<br>2. 部署文档 §3 表第一列含同名（满足 **E17** 与 backlog「可同步」）；<br>3. 本行**不**要求生产非空；缺文档/example 任一侧则本行 FAIL（允许补表/example 使绿，不得删代码读变量凑过）。 |
 | UT-METRICS-09 | residual：公开文档可不写利用步骤；默认仍开放 | 前置：只读 backlog S16 residual；可选扫 `docs/security-ai-guard.md` 若已补「一句现状」。 | 1. 若文档提及 `AI_METRICS_TOKEN`，须写明**可选**／未设可匿名，**不得**写成「生产必须配置」；<br>2. 公开文档**不**给可复现的绕过令牌步骤；<br>3. 承认网络层隔离属运维，代码未配置时默认开放行为保持。 |
 
@@ -1593,6 +1594,56 @@ C22 合入后 problems 关键字召回主路径改为 FTS（失败回退 LIKE）
 | UT-AUDIT-PAGE-10 | 不做：缺页头不得当鉴权失败；不改 schema/reason | 前置：A) 无任何 `x-page-*`，合法 chat 准入；B) 只读 backlog S19 **不做**。 | 1. A：middleware `next()`，**不得**因缺 `x-page-path`/`x-page-title` 返回 401/403；<br>2. B：本表**不**要求 `ALTER TABLE`、重命名列、改 reason 字符串、强制前端必发头；<br>3. `X-User-Id` 放行≠鉴权：缺该头不单独拒答（匿名规则仍见 S9）。 |
 | UT-AUDIT-PAGE-11 | residual：未发 x-page-path 时 page_path 为 API path 可接受 | 前置：同 UT-AUDIT-PAGE-03；对照 backlog residual。 | 1. 允许审计 `pagePath`/`page_path` 仅为 `/api/chat`（或 generate 的 API path）；<br>2. 本表**不得**以「前端必须已附带页头」为 FAIL；<br>3. 助教/解析是否主动附带页头属另条，本项不锁前端发头。 |
 
+### 2.58 S21 `getMetrics` 导出 `latencyBuckets` 四档延迟计数（`backend/src/tests/ai-guard-metrics-latency.test.js` → `ai-guard.js` `finalize` / `getMetrics`；对照 `GET /api/metrics` / **MON-01** / §2.47 `UT-METRICS-*`）
+
+对应 **S21**（`docs/backlog.md` §S21）。回归点：`finalize` 已按 `Date.now() - startedAt` 累计进程内 `metrics.latencyBuckets` 四档（索引 0：`duration < 1000`；1：`< 3000`；2：`< 10000`；3：`≥ 10000`），但现网 `getMetrics()`（`ai-guard.js`）只拼 `ai_guard_requests_total` / `tokens` / `errors` / `rejections`（及 `rejections_by_reason`），**未**把四档写入 Prometheus 文本，刮取方看不到延迟分布。
+
+**做**：
+
+1. `getMetrics()` 返回的 Prometheus 文本须导出四档延迟计数器，约定名（或测码注释写明的**等价固定标签**）为：
+   - `ai_guard_latency_bucket{le="1"}` → 对应 `<1s`（bucket[0]）
+   - `ai_guard_latency_bucket{le="3"}` → 对应 `<3s`（bucket[1]）
+   - `ai_guard_latency_bucket{le="10"}` → 对应 `<10s`（bucket[2]）
+   - `ai_guard_latency_bucket{le="+Inf"}` → 对应 `≥10s`（bucket[3]）
+2. 单测须锁：**关键字**（上述 metric 名 + `le` 标签，或等价固定标签字面）与**四档数字**（与受控 `finalize` 次数/耗时一致）。
+3. 既有 `ai_guard_requests_total` / `ai_guard_tokens_total` / `ai_guard_errors_total` / `ai_guard_rejections_total` 字段名与语义**不变**；**MON-01** 与 §2.47 `UT-METRICS-*` 仍过。
+
+**不做**：接真 Prometheus 集群；改现有请求/Token/拒绝计数器语义或改名；要求生产必须刮取该指标（运维自决）。
+
+**residual**：计数为进程内累计，多 worker **不**聚合；直方图精确分位（quantile / 更细桶）另条——本表 PASS **不**要求分位数行或跨进程汇总。
+
+**分档契约**（与源码 `finalize` 一致；毫秒）：
+
+| 耗时 `duration`（ms） | 档位 | 约定 `le` |
+| :--- | :--- | :--- |
+| `duration < 1000` | `<1s` | `"1"` |
+| `1000 ≤ duration < 3000` | `<3s` | `"3"` |
+| `3000 ≤ duration < 10000` | `<10s` | `"10"` |
+| `duration ≥ 10000` | `≥10s` | `"+Inf"` |
+
+**协议 / 时序**（下一阶段 `it()` 须对齐）：
+
+1. 前置：`createAiGuard({ jwtSecret: 'test' })`；`AI_REQUIRE_SIGNED_HEADERS=false`；独立审计文件；**stub `Date.now`**（测前保存、测后还原，风格对齐 §2.48 限流假时钟）：准入时 `Date.now` 返回 `t0`，`finalize` 前切到 `t0 + durationMs`。
+2. `middleware(req, res, next)` 成功 → 调用 `req.aiGuard.finalize({ status: 'ok', reason: 'stream_done', completionText: 'lb', upstreamReached: true })`（或等价 allow）。
+3. 读 `guard.getMetrics()` 字符串：用正则或按行解析四条 `ai_guard_latency_bucket{le="..."} <n>`（或等价标签），断言计数；同时断言仍含 `ai_guard_requests_total`。
+4. 可选：经 `app.handle` / 路由探针 `GET /api/metrics`（未配 `AI_METRICS_TOKEN` 时匿名）正文与 `getMetrics()` 同关键字；细集成见 §3.29。
+
+**测法**：`node:test` + `node:assert/strict`；建议文件 `backend/src/tests/ai-guard-metrics-latency.test.js`（可复用既有 `mockHttp` + 审计隔离）。禁止连真 Prometheus / 外网 / 真 Redis。`it()` 标题须包含下表 ID。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| UT-METRICS-BUCKET-01 | 初始：四档均为 0 且四条行都出现 | 前置：新建 `createAiGuard`；**零次** `finalize`；直接调用 `getMetrics()`。 | 1. 正文含四条延迟计数行（约定 `le="1"`/`"3"`/`"10"`/`"+Inf"` 或测码锁定的等价固定标签），对应数值均为 **0**；<br>2. 仍含 `ai_guard_requests_total 0`（或等价现网初值行）；<br>3. 证明「未 finalize 也导出四档」，不是等有流量才省略行。 |
+| UT-METRICS-BUCKET-02 | `<1s`：duration=0 与 999 计入 le="1" | 前置：假时钟；两次独立准入+`finalize`，耗时分别为 **0** ms 与 **999** ms。 | 1. `ai_guard_latency_bucket{le="1"}`（或等价）数值 === **2**；<br>2. `le="3"` / `le="10"` / `le="+Inf"` 仍为 **0**；<br>3. `ai_guard_requests_total` 增加 **2**（与 finalize 次数一致）。 |
+| UT-METRICS-BUCKET-03 | 边界：1000ms 落入 `<3s`（le="3"），不入 le="1" | 前置：假时钟；单次 `finalize`，`duration === 1000`。 | 1. `le="1"` === **0**；`le="3"` === **1**；其余两档 **0**；<br>2. 证明阈值是 `duration < 1000` 才进第一档（闭开区间与源码一致）；<br>3. `ai_guard_requests_total` += 1。 |
+| UT-METRICS-BUCKET-04 | 边界：3000ms 落入 `<10s`（le="10"） | 前置：假时钟；单次 `finalize`，`duration === 3000`。 | 1. `le="1"`/`le="3"` === **0**；`le="10"` === **1**；`le="+Inf"` === **0**；<br>2. 证明 `duration < 3000` 才进第二档；<br>3. 请求计数 +1。 |
+| UT-METRICS-BUCKET-05 | 边界：10000ms 落入 `≥10s`（le="+Inf"） | 前置：假时钟；单次 `finalize`，`duration === 10000`。 | 1. 前三档均为 **0**；`le="+Inf"` === **1**；<br>2. 证明 `duration < 10000` 才进第三档，`≥10000` 进第四档；<br>3. 请求计数 +1。 |
+| UT-METRICS-BUCKET-06 | 四档各至少一次：累计数字可判定 | 前置：假时钟；依次 `finalize` 四次，耗时分别为 **500**、**1500**、**5000**、**15000** ms（各落一档）。 | 1. 四条 bucket 行数值均为 **1**；<br>2. 正文可同时用正则锁定四关键字与数字（单测「锁关键字与四档数字」）；<br>3. `ai_guard_requests_total` === **4**（或相对初值 +4）。 |
+| UT-METRICS-BUCKET-07 | 同档多次累加 | 前置：假时钟；三次 `finalize` 均 `duration === 200`（均 `<1s`）。 | 1. `le="1"` === **3**；其它三档 **0**；<br>2. 证明是计数器累加而非覆盖为 1；<br>3. `ai_guard_requests_total` += 3。 |
+| UT-METRICS-BUCKET-08 | reject 路径不增加 latencyBuckets | 前置：触发一次 Guard `reject`（如非法 Origin → `origin_blocked`，测码注释写明）；**不**调用 `finalize`；再读 `getMetrics()`。 | 1. 四档 latency 计数相对触发前**不变**（若从冷启动则为全 0）；<br>2. `ai_guard_rejections_total`（及对应 `rejections_by_reason`）按既有语义增加；<br>3. 证明只由 `finalize` 累计延迟档，拒答不进 bucket。 |
+| UT-METRICS-BUCKET-09 | 既有计数器名不破（合取 UT-METRICS / MON-01） | 前置：至少一次 `finalize` 后读 `getMetrics()`；对照 §2.47 关键字。 | 1. 正文仍含子串 **`ai_guard_requests_total`**、**`ai_guard_tokens_total`**、**`ai_guard_errors_total`**、**`ai_guard_rejections_total`**（字段名未改）；<br>2. **不得**因追加 latency 行而删除/重命名上述计数器；<br>3. 与 backlog「既有计数器名与 MON-01 / UT-METRICS-* 不破」字面一致。 |
+| UT-METRICS-BUCKET-10 | 不做：不接真 Prometheus；不改既有语义；不强制刮取 | 前置：只读 backlog S21 **不做**；本文件断言仅解析 `getMetrics()` 字符串。 | 1. PASS **不**要求连接真 Prometheus 集群、改请求/Token/拒绝计数语义、生产必须配置刮取；<br>2. 测码零次对真实 Prometheus remote_write / 集群 HTTP；<br>3. 以「必须改名既有计数器 / 必须接集群」为 FAIL 条件则本行设计错误。 |
+| UT-METRICS-BUCKET-11 | residual：仅进程内；不要求分位/跨 worker | 前置：只读 backlog S21 residual；单进程 Guard 实例上累计。 | 1. 本表只断言**当前进程** `getMetrics()` 数字；**不**要求多 worker 聚合一致；<br>2. 正文**不**要求出现 histogram quantile / 更细分位行才算 PASS；<br>3. 与 residual「多 worker 不聚合；直方图精确分位另条」一致。 |
+
 ---
 
 ## 3. 安全防护与集成测试用例 (Security & Integration)
@@ -1900,10 +1951,10 @@ Prompt 内容来自数据库，不能只依赖客户端 `AI_MAX_INPUT_CHARS` 防
 
 | ID | 用例标题 | 场景描述 | 预期结果 |
 | :--- | :--- | :--- | :--- |
-| MON-01 | 未配置令牌：匿名导出含 `ai_guard_requests_total` | 前置：进程**未设置** `AI_METRICS_TOKEN`（或空串）；`backend/scripts/qa-verify.js` Phase 2 或等价 `fetch(`${BASE_URL}/api/metrics`)` **无** Authorization。 | 1. HTTP 成功（现网 assert 以正文为准；集成补强时状态码应为 **200**）；<br>2. 响应正文含子串 **`ai_guard_requests_total`**；<br>3. S16 合入后本场景**仍过**（未把默认改成强制鉴权）。 |
+| MON-01 | 未配置令牌：匿名导出含 `ai_guard_requests_total` | 前置：进程**未设置** `AI_METRICS_TOKEN`（或空串）；`backend/scripts/qa-verify.js` Phase 2 或等价 `fetch(`${BASE_URL}/api/metrics`)` **无** Authorization。 | 1. HTTP 成功（现网 assert 以正文为准；集成补强时状态码应为 **200**）；<br>2. 响应正文含子串 **`ai_guard_requests_total`**；<br>3. S16 / **S21** 合入后本场景**仍过**（未把默认改成强制鉴权；未改/删 `ai_guard_requests_total`；S21 追加的 latency 四档行不得破坏本 assert）。 |
 | SEC-METRICS-01 | 已配置：无 Authorization → 401 无指标泄露 | 前置：进程 `AI_METRICS_TOKEN` 为非空测试值；对 `GET /api/metrics` 不带 Authorization。 | 1. HTTP **401**；<br>2. 响应正文**不**含 `ai_guard_requests_total`；<br>3. 不得返回 `text/plain` 成功指标体（可 JSON/`message` 错误体，但禁止指标行）。 |
 | SEC-METRICS-02 | 已配置：错误 Bearer → 401 无指标泄露 | 前置：同 SEC-METRICS-01；`Authorization: Bearer not-the-metrics-token`。 | 1. HTTP **401**；<br>2. 正文无 `ai_guard_requests_total`；<br>3. 与 UT-METRICS-04 合取。 |
-| SEC-METRICS-03 | 已配置：正确 Bearer → 200 含计数器 | 前置：`Authorization: Bearer <与 AI_METRICS_TOKEN 相同的字面>`。 | 1. HTTP **200**；<br>2. `Content-Type` 含 `text/plain`；<br>3. 正文含 `ai_guard_requests_total`（字段名未改）。 |
+| SEC-METRICS-03 | 已配置：正确 Bearer → 200 含计数器 | 前置：`Authorization: Bearer <与 AI_METRICS_TOKEN 相同的字面>`。 | 1. HTTP **200**；<br>2. `Content-Type` 含 `text/plain`；<br>3. 正文含 `ai_guard_requests_total`（字段名未改；**S21** 后可另含 `ai_guard_latency_bucket{le=...}` 四档，细锁见 §3.29，本行仍以既有计数器名为准）。 |
 | IT-METRICS-01 | 登录 JWT 不能充当 metrics 令牌 | 前置：`AI_METRICS_TOKEN` 非空；仅带登录签发的 `Authorization: Bearer <user-jwt>` 访问 `GET /api/metrics`。 | 1. HTTP **401**；<br>2. 无指标正文；<br>3. 与 UT-METRICS-06 合取：门禁不是普通 `authenticateToken`。 |
 | IT-METRICS-02 | 不做 / residual 边界 | 前置：只读 backlog S16 **不做**与 residual。 | 1. PASS **不**要求未配置时强制鉴权、改指标字段名、生产强制设变量、引入真 Prometheus 集群；<br>2. 承认生产是否设令牌与网络隔离属运维；<br>3. 公开用例不写绕过令牌的利用步骤。 |
 
@@ -1948,6 +1999,19 @@ Prompt 内容来自数据库，不能只依赖客户端 `AI_MAX_INPUT_CHARS` 防
 | IT-PARSE-RETRY-06 | 不做：schema 未放宽（再试仍拒非法 keyPoints） | 前置：预置旧 `answer`；stub 第 1 次 HTML；第 2 次 `{"summary":"s","keyPoints":[1],"nextStep":"n"}`（数组元素非 string）。 | 1. HTTP **502**；写库 0；`invoke === 2`；<br>2. `reason === 'invalid_structured_answer'`；<br>3. 与 C41 / UT-PARSE-RETRY-06 合取。 |
 | SEC-PARSE-RETRY-01 | 解析再试不得绕过 Guard 或双次 finalize / 双计配额 | 前置：`AI_REQUIRE_SIGNED_HEADERS=false`；合法 study；stub 第 1 次非法、第 2 次合法；spy `finalize` 与 middleware `next`。 | 1. 单次 HTTP 仅 **一次** Guard 准入（`next` 一次）与 **一次** `finalize`（成功 `generated_answer`）；<br>2. 再试只发生在 handler 内 `invoke`，不得重新走限流/配额预扣导致双计；<br>3. 审计成功行恰好 1 条；首次解析失败路径**不得**先落 `invalid_structured_answer` 成功/失败双行后再成功行（禁止双记账）。 |
 | SEC-PARSE-RETRY-02 | 两次非法时脏正文不得入库 | 前置：预置 `answer='SAFE'`；`force: true`；stub 两次均返回含 `<script>alert(1)</script>` 的非 JSON 脏串。 | 1. HTTP 502；读库仍为 `'SAFE'`，不含 `<script>`；<br>2. 响应成功体不得把脏串当作 `data.answer`；<br>3. 与 §3.14 SEC-ANSWER-JSON-01 / B21 合取：再试失败仍不污染库。 |
+
+### 3.29 S21 `/api/metrics` 导出 `latencyBuckets` 四档与 MON-01 回归（`backend/src/tests/ai-guard-metrics-latency-integration.test.js` 或扩展 §2.58 同文件；对照 `backend/scripts/qa-verify.js` **MON-01** / §3.25）
+
+对应 **S21** 在真实 HTTP 路径上的集成回归：经 Guard `finalize` 累计延迟档后，`GET /api/metrics` 正文须含四档 `ai_guard_latency_bucket{le=...}`（或等价固定标签）且数字可判定；同时 **MON-01** / 既有 `ai_guard_requests_total` 等计数器**不破**。单元分档边界见 §2.58；本表锁可判定的状态码、正文子串、与「不做/residual」边界。**禁止**以真 Prometheus 集群、跨 worker 聚合或「生产必须刮取」为 PASS。`it()` / `qa-verify` 场景标题须包含下表 ID（**MON-01** 可保留既有 assert 文案）。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| IT-METRICS-BUCKET-01 | 匿名 GET：finalize 后正文含四档且数字匹配 | 前置：未设 `AI_METRICS_TOKEN`（或空串）；假时钟驱动一次 `duration=500` 的 chat/generate `finalize`（或 middleware 探针 + finalize）；`GET /api/metrics` **无** Authorization。 | 1. HTTP **200**，`Content-Type` 含 `text/plain`；<br>2. 正文含 `ai_guard_latency_bucket{le="1"}`（或等价）且该行数值 ≥ **1**；另三条 `le="3"`/`"10"`/`"+Inf"` 行均出现（可为 0）；<br>3. 同时含 **`ai_guard_requests_total`**（**MON-01** 不破）。 |
+| IT-METRICS-BUCKET-02 | 四档经 HTTP 可见：各档至少一次 | 前置：同匿名；假时钟依次 finalize 耗时 500 / 1500 / 5000 / 15000 ms；再 `GET /api/metrics`。 | 1. HTTP **200**；四条 bucket 行数值均可解析且均为 **1**（或相对本用例基线各 +1）；<br>2. `ai_guard_requests_total` 相对基线 +**4**；<br>3. 调用序：准入 → finalize（累计 bucket）→ `getMetrics`/`res.send` → 客户端读到文本。 |
+| IT-METRICS-BUCKET-03 | 与 S16 合取：配令牌时正确 Bearer 可读到 bucket | 前置：`AI_METRICS_TOKEN` 非空；先完成至少一次落入 `<1s` 的 finalize；`Authorization: Bearer <token>` 访问 `GET /api/metrics`。 | 1. HTTP **200**；正文含 `ai_guard_requests_total` **与** 至少一条非零（或四条均出现）的 `ai_guard_latency_bucket{le=...}`；<br>2. 缺/错令牌仍 **401** 且正文**不**含 `ai_guard_requests_total` 与 `ai_guard_latency_bucket`（与 SEC-METRICS-01/02 合取：令牌门禁覆盖新指标行）；<br>3. 证明 S21 **不**削弱 S16 门禁。 |
+| IT-METRICS-BUCKET-04 | MON-01 回归：未配置令牌仍只依赖 requests_total | 前置：进程未设 `AI_METRICS_TOKEN`；跑 `qa-verify.js` Phase 2 或等价匿名 `fetch /api/metrics`。 | 1. assert 仍通过：正文含 **`ai_guard_requests_total`**；<br>2. S21 追加 latency 行**不得**导致该 assert 失败或删掉该计数器；<br>3. 与 §3.25 **MON-01** 预期第 3 点合取。 |
+| IT-METRICS-BUCKET-05 | reject 后 HTTP 指标：rejections 增、latency 档不因 reject 单独 +1 | 前置：匿名可拉 metrics；记录基线四档与 `ai_guard_rejections_total`；触发一次稳定 `reject`（如 `origin_blocked`）；再 `GET /api/metrics`。 | 1. `ai_guard_rejections_total`（或 `rejections_by_reason`）相对基线增加；<br>2. 四档 latency 数值与 reject 前一致（本行不混入并行 finalize）；<br>3. 与 UT-METRICS-BUCKET-08 合取。 |
+| SEC-METRICS-BUCKET-01 | 不做 / residual 边界 | 前置：只读 backlog S21 **不做**与 residual。 | 1. PASS **不**要求真 Prometheus 集群、改既有请求/Token/拒绝计数语义、生产强制刮取、多 worker 聚合或精确分位行；<br>2. 公开用例不写「如何伪造 latency 指标绕过告警」类利用步骤；<br>3. 承认进程内累计属 residual，不以跨进程数字一致为 FAIL。 |
 
 ---
 

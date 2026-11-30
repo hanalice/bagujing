@@ -1128,6 +1128,13 @@ export function createAiGuard({
     for (const [reason, count] of metrics.rejectedByReason) {
       prometheus += `ai_guard_rejections_by_reason{reason="${reason}"} ${count}\n`;
     }
+    // S21：导出 finalize 已累计的四档延迟计数（非 cumulative histogram，各档独立）
+    prometheus += `# HELP ai_guard_latency_bucket AI request latency bucket counts by duration thresholds\n`;
+    prometheus += `# TYPE ai_guard_latency_bucket counter\n`;
+    prometheus += `ai_guard_latency_bucket{le="1"} ${metrics.latencyBuckets[0]}\n`;
+    prometheus += `ai_guard_latency_bucket{le="3"} ${metrics.latencyBuckets[1]}\n`;
+    prometheus += `ai_guard_latency_bucket{le="10"} ${metrics.latencyBuckets[2]}\n`;
+    prometheus += `ai_guard_latency_bucket{le="+Inf"} ${metrics.latencyBuckets[3]}\n`;
     return prometheus;
   };
 
