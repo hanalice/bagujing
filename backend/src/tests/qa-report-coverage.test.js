@@ -38,7 +38,7 @@ function basePassingPayload(overrides = {}) {
       '# start of coverage report\n# all files                   |  70.61 |    76.17 |   77.10 | \n# end of coverage report\n',
     frontendCoverageCode: 0,
     frontendCoverageOutput:
-      '=============================== Coverage summary ===============================\nLines        : 67.54% ( 460/681 )\n================================================================================\n',
+      '=============================== Coverage summary ===============================\nStatements   : 58.9% ( 886/1504 )\nBranches     : 45.99% ( 500/1087 )\nFunctions    : 51.21% ( 168/328 )\nLines        : 67.54% ( 460/681 )\n================================================================================\n',
     ...overrides,
   };
 }
@@ -193,6 +193,37 @@ describe('2.40 qa-report 采集前后端行覆盖率（E14）', () => {
     assert.match(result.report, /行覆盖率|line|Lines/i, '报告须体现行覆盖率口径');
     assert.match(result.report, /后端[\s\S]{0,120}42\.5%/u, '须含可区分的后端百分比');
     assert.match(result.report, /前端[\s\S]{0,120}37%/u, '须含可区分的前端百分比');
+  });
+
+  it('UT-QA-COV-17: 报告同表写出 Branch/Stmts/Funcs，硬裁决仍只认 Lines', () => {
+    const result = runFormatQaReport(
+      basePassingPayload({
+        // 迫使走 stdout 解析（含 Node all-files 三列 + Vitest summary 四行）
+        backendLineCoveragePct: undefined,
+        frontendLineCoveragePct: undefined,
+      }),
+      { QA_GATE: '' },
+    );
+    assert.equal(result.status, 0, `多指标报告不得拦截，实际 ${result.status}\n${result.combined}`);
+
+    assert.match(result.report, /### 1\.1 覆盖率指标|Lines（主）/u, '须有多指标表');
+    assert.match(result.report, /\|\s*Branch\s*\|\s*Stmts\s*\|\s*Funcs\s*\|/u, '表头须含 Branch/Stmts/Funcs');
+    // 后端 Node：line 70.61 / branch 76.17 / funcs 77.10（无 Stmts → —）
+    assert.match(result.report, /后端[\s\S]{0,200}70\.61%/u, '后端 Lines');
+    assert.match(result.report, /后端[\s\S]{0,200}76\.17%/u, '后端 Branch');
+    assert.match(result.report, /后端[\s\S]{0,200}77\.1(?:0)?%/u, '后端 Funcs');
+    // 前端 Vitest summary
+    assert.match(result.report, /前端[\s\S]{0,200}67\.54%/u, '前端 Lines');
+    assert.match(result.report, /前端[\s\S]{0,200}45\.99%/u, '前端 Branch');
+    assert.match(result.report, /前端[\s\S]{0,200}58\.9%/u, '前端 Stmts');
+    assert.match(result.report, /前端[\s\S]{0,200}51\.21%/u, '前端 Funcs');
+
+    const formatSrc = fs.readFileSync(FORMAT_QA_REPORT_JS, 'utf8');
+    assert.equal(
+      /(?:branchPct|BranchCoveragePct)\s*[<>=]=?\s*(?:40|50)/.test(formatSrc),
+      false,
+      '暂不做 Branch 棘轮：不得对 branchPct 做 40/50 阈值比较',
+    );
   });
 
   it('UT-QA-COV-06: 行覆盖率低于 60% 时门禁仍为 0（不做 E15）', () => {

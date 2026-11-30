@@ -220,46 +220,97 @@ function extractBackendLintFailures(rawOutput, stats) {
 }
 
 /**
- * 从覆盖率命令输出中解析行覆盖率百分比。
- * 支持 Node test coverage（all files | line %）与 Vitest text-summary（Lines : N%）。
- * @param {string} rawOutput
- * @returns {number|null} 解析成功返回数值，否则 null
+ * 把解析到的百分比格式化为报告单元格；缺省为 em dash。
+ * @param {number|null|undefined} pct
+ * @returns {string}
  */
-function extractLineCoveragePct(rawOutput) {
+function formatCoveragePctCell(pct) {
+  if (typeof pct === 'number' && Number.isFinite(pct)) return `${pct}%`;
+  return '—';
+}
+
+/**
+ * 从覆盖率命令输出中解析多指标（硬裁决仍只认 Lines）。
+ * 支持 Vitest text-summary、Vitest 表 All files、Node experimental all files。
+ * @param {string} rawOutput
+ * @returns {{ linePct: number|null, branchPct: number|null, stmtsPct: number|null, funcsPct: number|null }}
+ */
+function extractCoverageMetrics(rawOutput) {
   const clean = stripAnsi(rawOutput || '');
-  // Vitest text-summary：优先取 Lines 行
-  const vitestLines = clean.match(/Lines\s*:\s*([\d.]+)\s*%/i);
-  if (vitestLines) {
-    return parseFloat(vitestLines[1]);
-  }
-  // Node --experimental-test-coverage：all files 行的 line % 列（第二列）
-  const nodeAll = clean.match(/#\s*all files\s*\|\s*([\d.]+)\s*\|/i);
+  /** @type {{ linePct: number|null, branchPct: number|null, stmtsPct: number|null, funcsPct: number|null }} */
+  const metrics = { linePct: null, branchPct: null, stmtsPct: null, funcsPct: null };
+
+  const vitestLine = (label) => {
+    const m = clean.match(new RegExp(`${label}\\s*:\\s*([\\d.]+)\\s*%`, 'i'));
+    return m ? parseFloat(m[1]) : null;
+  };
+  const vStmts = vitestLine('Statements');
+  const vBranch = vitestLine('Branches');
+  const vFuncs = vitestLine('Functions');
+  const vLines = vitestLine('Lines');
+  if (vLines !== null) metrics.linePct = vLines;
+  if (vBranch !== null) metrics.branchPct = vBranch;
+  if (vStmts !== null) metrics.stmtsPct = vStmts;
+  if (vFuncs !== null) metrics.funcsPct = vFuncs;
+
+  // Node --experimental-test-coverage：all files | line % | branch % | funcs % |
+  const nodeAll = clean.match(
+    /#\s*all files\s*\|\s*([\d.]+)\s*\|\s*([\d.]+)\s*\|\s*([\d.]+)\s*\|/i,
+  );
   if (nodeAll) {
-    return parseFloat(nodeAll[1]);
+    if (metrics.linePct === null) metrics.linePct = parseFloat(nodeAll[1]);
+    if (metrics.branchPct === null) metrics.branchPct = parseFloat(nodeAll[2]);
+    if (metrics.funcsPct === null) metrics.funcsPct = parseFloat(nodeAll[3]);
+  } else {
+    const nodeLineOnly = clean.match(/#\s*all files\s*\|\s*([\d.]+)\s*\|/i);
+    if (nodeLineOnly && metrics.linePct === null) {
+      metrics.linePct = parseFloat(nodeLineOnly[1]);
+    }
   }
-  // 兜底：覆盖率表 All files 行的 % Lines 列（第 5 列数值）
+
+  // Vitest 表：All files | % Stmts | % Branch | % Funcs | % Lines |
   const tableAll = clean.match(
-    /All files\s*\|\s*[\d.]+\s*\|\s*[\d.]+\s*\|\s*[\d.]+\s*\|\s*([\d.]+)\s*\|/i,
+    /All files\s*\|\s*([\d.]+)\s*\|\s*([\d.]+)\s*\|\s*([\d.]+)\s*\|\s*([\d.]+)\s*\|/i,
   );
   if (tableAll) {
-    return parseFloat(tableAll[1]);
+    if (metrics.stmtsPct === null) metrics.stmtsPct = parseFloat(tableAll[1]);
+    if (metrics.branchPct === null) metrics.branchPct = parseFloat(tableAll[2]);
+    if (metrics.funcsPct === null) metrics.funcsPct = parseFloat(tableAll[3]);
+    if (metrics.linePct === null) metrics.linePct = parseFloat(tableAll[4]);
   }
-  return null;
+
+  return metrics;
+}
+
+/**
+ * 从覆盖率命令输出中解析行覆盖率百分比（主指标；兼容旧调用点）。
+ * @param {string} rawOutput
+ * @returns {number|null}
+ */
+function extractLineCoveragePct(rawOutput) {
+  return extractCoverageMetrics(rawOutput).linePct;
 }
 
 /**
  * 解析覆盖率采集结果。
- * 契约（E14 / UT-QA-COV-10 选 A）：命令非 0 → FAIL；exit 0 但无法解析百分比 → FAIL（采集失败）；
- * 比例高低（含 0%、&lt;60%、≥80%）一律 PASS，不进入比例阈值裁决。
+ * 契约（E14 / UT-QA-COV-10 选 A）：命令非 0 → FAIL；exit 0 但无法解析 **Lines** → FAIL；
+ * 其它指标（Branch/Stmts/Funcs）尽量写入报告，缺省不导致失败；
+ * 比例高低（含 0%、&lt;60%、≥80%）一律 PASS，不进入比例阈值裁决（含 Branch）。
  * @param {string} rawOutput
  * @param {number} exitCode
- * @param {number|null|undefined} preParsedPct 可选：results.json 直接注入的百分比
+ * @param {number|null|undefined} preParsedPct 可选：results.json 直接注入的行覆盖率百分比
  */
 function parseCoverageCollection(rawOutput, exitCode, preParsedPct) {
+  const emptyMetrics = {
+    branchPct: null,
+    stmtsPct: null,
+    funcsPct: null,
+  };
   if (exitCode !== 0) {
     return {
       status: 'FAIL',
       linePct: null,
+      ...emptyMetrics,
       display: '采集失败',
       reason: 'command_failed',
       total: 1,
@@ -269,18 +320,20 @@ function parseCoverageCollection(rawOutput, exitCode, preParsedPct) {
     };
   }
 
+  const parsed = extractCoverageMetrics(rawOutput);
   let linePct = null;
   if (typeof preParsedPct === 'number' && Number.isFinite(preParsedPct)) {
     linePct = preParsedPct;
   } else {
-    linePct = extractLineCoveragePct(rawOutput);
+    linePct = parsed.linePct;
   }
 
   if (linePct === null) {
-    // UT-QA-COV-10 分支 A：无法解析视为采集失败 → 门禁非 0，报告注明未解析
+    // UT-QA-COV-10 分支 A：无法解析 Lines 视为采集失败 → 门禁非 0，报告注明未解析
     return {
       status: 'FAIL',
       linePct: null,
+      ...emptyMetrics,
       display: '未解析/N/A',
       reason: 'unparseable',
       total: 1,
@@ -293,6 +346,9 @@ function parseCoverageCollection(rawOutput, exitCode, preParsedPct) {
   return {
     status: 'PASS',
     linePct,
+    branchPct: parsed.branchPct,
+    stmtsPct: parsed.stmtsPct,
+    funcsPct: parsed.funcsPct,
     display: `${linePct}%`,
     reason: 'ok',
     total: 1,
@@ -310,7 +366,12 @@ function parseCoverageCollection(rawOutput, exitCode, preParsedPct) {
  */
 function extractCoverageFailures(label, rawOutput, stats) {
   if (stats.status === 'PASS') {
-    return `> ✅ **${label}行覆盖率采集成功**：${stats.display}（比例不参与门禁裁决）。`;
+    const extras = [
+      `Branch ${formatCoveragePctCell(stats.branchPct)}`,
+      `Stmts ${formatCoveragePctCell(stats.stmtsPct)}`,
+      `Funcs ${formatCoveragePctCell(stats.funcsPct)}`,
+    ].join(' / ');
+    return `> ✅ **${label}行覆盖率采集成功**：Lines ${stats.display}（${extras}；比例不参与门禁裁决，硬指标仅 Lines）。`;
   }
   const clean = stripAnsi(rawOutput || '').trim();
   const hint =
@@ -372,14 +433,14 @@ function renderMarkdownReport(data) {
 | **后端覆盖率采集** | \`cd backend && npm run test:coverage\` | ${backendCoverageStats.total} | ${backendCoverageStats.pass} | ${backendCoverageStats.fail} | ${backendCoverageStats.duration} | ${renderStatusCell(backendCoverageStats.status)} |
 | **前端覆盖率采集** | \`cd frontend && npm run test:coverage\` | ${frontendCoverageStats.total} | ${frontendCoverageStats.pass} | ${frontendCoverageStats.fail} | ${frontendCoverageStats.duration} | ${renderStatusCell(frontendCoverageStats.status)} |
 
-### 1.1 行覆盖率 (Line Coverage)
+### 1.1 覆盖率指标 (Coverage Metrics)
 
-| 端 | 行覆盖率 | 采集判定 |
-| :--- | :---: | :---: |
-| **后端 (backend)** | ${backendCoverageStats.display} | ${renderStatusCell(backendCoverageStats.status)} |
-| **前端 (frontend)** | ${frontendCoverageStats.display} | ${renderStatusCell(frontendCoverageStats.status)} |
+| 端 | Lines（主） | Branch | Stmts | Funcs | 采集判定 |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **后端 (backend)** | ${backendCoverageStats.display} | ${formatCoveragePctCell(backendCoverageStats.branchPct)} | ${formatCoveragePctCell(backendCoverageStats.stmtsPct)} | ${formatCoveragePctCell(backendCoverageStats.funcsPct)} | ${renderStatusCell(backendCoverageStats.status)} |
+| **前端 (frontend)** | ${frontendCoverageStats.display} | ${formatCoveragePctCell(frontendCoverageStats.branchPct)} | ${formatCoveragePctCell(frontendCoverageStats.stmtsPct)} | ${formatCoveragePctCell(frontendCoverageStats.funcsPct)} | ${renderStatusCell(frontendCoverageStats.status)} |
 
-> 说明：本表仅记录历史全库**行覆盖率**数字；比例高低不拦截门禁（E15/E16 另项）。采集命令失败或无法解析百分比时判定为 FAIL。
+> 说明：同一次 \`test:coverage\` 写出多指标；**硬裁决 / 可解析门槛只认 Lines**（E15/E16）。Branch/Stmts/Funcs 仅展示，缺省写 \`—\`，比例高低与 Branch 均不拦截。采集命令失败或无法解析 Lines 时判定为 FAIL。Branch 棘轮（先报告 → 软 40% → 硬 50%）另项，**暂不做**。
 
 ---
 
@@ -455,38 +516,33 @@ function main() {
     typeof rawData.frontendLineCoveragePct === 'number';
   const backendCoverageOutput = rawData.backendCoverageOutput || '';
   const frontendCoverageOutput = rawData.frontendCoverageOutput || '';
+  const skippedCoverageStats = {
+    status: 'SKIP',
+    linePct: null,
+    branchPct: null,
+    stmtsPct: null,
+    funcsPct: null,
+    display: 'N/A',
+    reason: 'absent',
+    total: 0,
+    pass: 0,
+    fail: 0,
+    duration: '-',
+  };
   const backendCoverageStats = hasBackendCoveragePayload
     ? parseCoverageCollection(
         backendCoverageOutput,
         typeof rawData.backendCoverageCode === 'number' ? rawData.backendCoverageCode : 0,
         rawData.backendLineCoveragePct,
       )
-    : {
-        status: 'SKIP',
-        linePct: null,
-        display: 'N/A',
-        reason: 'absent',
-        total: 0,
-        pass: 0,
-        fail: 0,
-        duration: '-',
-      };
+    : { ...skippedCoverageStats };
   const frontendCoverageStats = hasFrontendCoveragePayload
     ? parseCoverageCollection(
         frontendCoverageOutput,
         typeof rawData.frontendCoverageCode === 'number' ? rawData.frontendCoverageCode : 0,
         rawData.frontendLineCoveragePct,
       )
-    : {
-        status: 'SKIP',
-        linePct: null,
-        display: 'N/A',
-        reason: 'absent',
-        total: 0,
-        pass: 0,
-        fail: 0,
-        duration: '-',
-      };
+    : { ...skippedCoverageStats };
 
   const backendFailuresText = extractBackendFailures(rawData.backendOutput || '', backendStats);
   const backendLintFailuresText = extractBackendLintFailures(lintOutput, backendLintStats);
