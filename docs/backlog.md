@@ -114,7 +114,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | E11 | feat | gate | auto | done |  |  | 提交说明脚本：feat 四段、refactor 三段、轻量 type 有正文；钩子与日修沙盒共用 |
 | E12 | feat | gate | auto | done |  |  | PR 使用与 E11 同一套提交说明校验 |
 | E13 | feat | gate | auto | done |  |  | pre-commit 拦截暂存区硬编码口令、密钥、私钥与连接串 |
-| E14 | feat | gate | auto | done |  |  | qa-report 采集前后端行覆盖率并写入报告，不因比例失败 |
+| E14 | feat | gate | auto | done |  |  | qa-report 采集覆盖率写报告（多指标展示；硬口径 Lines；不因比例失败） |
 | E15 | feat | gate | assist | todo | 10 | high | 历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151） |
 | E151 | feat | gate | auto | done | 5 | low | 补前端单测把行覆盖率抬到 ≥60%，为 E15 开闸铺路（只加测、不改门禁脚本） |
 | E16 | feat | gate | assist | todo | 20 | high | PR 新增行覆盖率 ≥80% 才失败（E15 开闸后再升 auto） |
@@ -472,7 +472,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 
 - **依赖漏洞**：每月 OSV-Scanner 出报告，任意等级都记录，不阻断合并。已落地，见 `docs/dependency-vulnerability-scanning.md`。严重与高危仍按后续 milestone 排期。不另开实现项。
 - **口令与密钥**：E13。单独检查，不并进漏洞扫描。
-- **质量**：现有测试失败与后端 ESLint error 为 0 的门禁保持。覆盖率口径定为**行覆盖率**。采集见 E14；历史各 ≥60% 见 E15；本次新增 ≥80% 见 E16。
+- **质量**：现有测试失败与后端 ESLint error 为 0 的门禁保持。覆盖率**硬口径**为**行覆盖率（Lines）**；同次采集可报告 Branch/Stmts/Funcs（不拦截）。采集见 E14；历史 Lines 各 ≥60% 见 E15；本次新增行 ≥80% 见 E16。Branch 棘轮暂不做。
 - **文档**：E17，只锁 `docs/deployment-and-operations.md` §3。
 - **提交说明**：E11 为本地钩子与日修沙盒，E12 为 PR。对齐 `docs/git-commit-convention.md`。
 
@@ -496,17 +496,17 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 
 ### E14
 
-- **做**：`scripts/qa-report.sh` 采集行覆盖率并写入 `docs/qa_report.md`。后端沿用 `npm run test:coverage`（`src/**`，排除 `src/tests/**`）。前端用 Vitest 行覆盖率，只统计 `frontend/src`，不含 e2e。报告里要有后端、前端两个可解析的百分比。比例高低都不得让门禁失败。采集命令本身跑不起来则失败。
-- **不做**：因覆盖率比例拦截（E15/E16）；为凑比例改业务代码；把 E2E 算进行覆盖率。
-- **residual**：历史 ≥60% 与新增行 ≥80% 仍是 E15/E16，禁止周扫描提前改成 `auto`。
+- **做**：`scripts/qa-report.sh` 采集覆盖率并写入 `docs/qa_report.md`。后端沿用 `npm run test:coverage`（`src/**`，排除 `src/tests/**`）。前端 Vitest 只统计 `frontend/src`，不含 e2e。同一次采集可写出 Lines / Branch / Stmts / Funcs；**可解析门槛与日后硬裁决只认 Lines**（两端各一个可解析的 Lines %）。比例高低都不得让门禁失败。采集命令本身跑不起来或无法解析 Lines 则失败。
+- **不做**：因覆盖率比例拦截（E15/E16）；为凑比例改业务代码；把 E2E 算进覆盖率；对 Branch/Stmts/Funcs 做硬拦截。
+- **residual**：历史 Lines ≥60% 与新增行 ≥80% 仍是 E15/E16，禁止周扫描提前改成 `auto`。Branch 先报告、再软 40%→硬 50% 棘轮**暂不做**（另项，禁止周扫描自开）。
 
 ### E15
 
-分级保持 `assist`；`risk=high`（门禁自身）。禁止周扫描改成 `auto`。E14 已合入；E151 后前端行覆盖率已 ≥60%（后端约 70%）。**由人确认报告数字后**把本项改为 `auto`+`high` 即可开闸。
+分级保持 `assist`；`risk=high`（门禁自身）。禁止周扫描改成 `auto`。E14 已合入；E151 后前端 **Lines** 已 ≥60%（后端约 70%）。**由人确认报告数字后**把本项改为 `auto`+`high` 即可开闸。
 
-- **做**：改为 `auto` 之后，沿用 E14 的行覆盖率；前端或后端历史低于 60% 时 `qa-report.sh` 退出码非 0，本地钩子与 `qa.yml` 一起拦住。
-- **不做**：改成按分支或语句统计；用缩小 include 或删文件凑门槛；实现 E16 的 diff 门槛；在前端未达 60% 时提前改 `auto`。
-- **residual**：补前端测见 E151；E16 另项。
+- **做**：改为 `auto` 之后，沿用 E14 的 **Lines**；前端或后端历史 Lines 低于 60% 时 `qa-report.sh` 退出码非 0，本地钩子与 `qa.yml` 一起拦住。
+- **不做**：把硬裁决改成按 Branch/Stmts/Funcs；用缩小 include 或删文件凑门槛；实现 E16 的 diff 门槛；在前端 Lines 未达 60% 时提前改 `auto`；开启 Branch 棘轮（另项暂不做）。
+- **residual**：E151 已完成；E16 另项；报告多指标属 E14 展示，不改变本项硬口径。
 
 ### E151
 
@@ -613,3 +613,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-11-29 | 周扫描：D3/D4 父项改为 split；新增 auto S26（本地规则 rerank+topK）与 S27（非个性化近似缓存契约）；无待决与无逾期迁移 |
 | 2026-11-30 | S21 完成：getMetrics 导出 latencyBuckets 四档延迟计数 |
 | 2026-11-30 | harness 定稿：队列表加 risk 列；E15/E16 提优先级；新增 E151（前端覆盖率≥60%，auto+low）；合入棘轮见 automation-harness.md |
+| 2026-11-30 | 覆盖率约定：报告多指标、硬门槛仅 Lines；Branch 棘轮暂不做（见 automation-harness §3.5.1） |
