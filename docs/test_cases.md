@@ -45,6 +45,7 @@
 - **PR 提交说明与 E11 同脚本 (E12)**：PR 的 CI 对本次提交范围调用 E11 同一入口 `scripts/check-commit-msg.sh`（禁止第二套段落规则）；脚本非 0 → 该检查失败；豁免与钩子/E11 脚本相同（含 Merge）。单测见 §2.38 `UT-COMMIT-PR-*`。**不做**：改 E11 段落规则；在 `.githooks/pre-commit` 再跑一遍提交说明。**residual**：E11 未合入时不得另写一套规则；Merge 保持豁免。
 - **pre-commit 拦截暂存区硬编码口令/密钥 (E13)**：`.githooks/pre-commit` 在 `qa-report.sh` **之前**检查暂存 diff；只认三类明文（PEM 私钥块、带用户名密码的 URL、敏感变量名 + ≥8 引号字面量）；命中则非 0 并输出 `文件:行` + 改走环境变量提示；占位字面量与 `*.example` / `docs/**` / 测试文件 / `package-lock.json` 放行。用构造的 diff 文本单测命中与放行（§2.39 `UT-SECRET-SCAN-*`）。**不做**：并进 OSV / `vulnerability-report.yml`；扫 git 历史；升级依赖；让 `qa.yml` 因漏洞失败；改写已入库密钥。**residual**：混淆/编码秘密与历史中已有密钥本项不清除。
 - **qa-report 采集前后端覆盖率 (E14)**：`scripts/qa-report.sh` 采集覆盖率并写入 `docs/qa_report.md`。后端沿用 `npm run test:coverage`（`--test-coverage-include=src/**`，`--test-coverage-exclude=src/tests/**`）。前端 Vitest 只统计 `frontend/src`，**不含** e2e。同次可写 Lines/Branch/Stmts/Funcs；**可解析与硬口径只认 Lines**（两端各一可解析 Lines %）。**比例高低均不得**让门禁失败；采集失败或无法解析 Lines 则失败。单测见 §2.40 `UT-QA-COV-*`。**不做**：因比例拦截（**E15/E16**）；为凑比例改业务代码；把 E2E 算进覆盖率；对 Branch 做硬拦截（棘轮暂不做）。**residual**：历史 Lines ≥60% 与新增行 ≥80% 仍属 E15/E16；Branch 棘轮另项。
+- **前端行覆盖率补至 ≥60% (E151)**：只加/加固 Vitest 单测（不含 E2E），使 `frontend` `npm run test:coverage` 的 **Lines** ≥60%；登记 §4.10 `UT-FE-COV-*`。**不做**：改 `qa-report.sh` 拦截（**E15**）；缩小 coverage include；改后端业务代码凑覆盖率。
 - **部署文档 §3 环境变量名三方一致 (E17)**：单测锁 `docs/deployment-and-operations.md` **§3** 表格第一列环境变量名：表中每个名字须在后端 `process.env.<名>` 或前端 `import.meta.env.<名>` 出现（`VITE_` 只查前端）；`backend/.env.example` 与 `frontend/.env.example` 的键须出现在该节表中；缺任一侧则失败。允许补表或补 example 使绿，**不得**删掉代码仍在读的变量凑通过。单测见 §2.41 `UT-DOC-DEPLOY-*`。**不做**：改 `docs/security-ai-guard.md`（**S8/S11/S14**）；对齐散文 / 架构图 / Nginx 段；新增环境变量。**residual**：两份 `.env.example` 都没有的内部开关不要求进表。
 - **流水线日志解析→reason 聚类提案 (F11)**：在 `scripts/automation/` 提供可单测纯函数：输入样例 `automation-runs.ndjson` 文本 + 近日 `*cron*.log` 片段，按 `reason` 聚类，产出提案对象列表（`reason`、一句话现象可附截断摘录、`level` 仅为 `assist`|`pending`、推荐动作一句）；忽略 `ok` / `empty_queue` / `already_running` / `dry_run` / `cancelled`；摘录硬上限；疑似密钥/连接串行整行丢弃。**不写盘**、禁 `auto`。单测见 §2.51 `UT-LOG-PARSE-*`。**不做**：写任何 markdown；改 `process-decide.js` 阈值/状态；读 `ai_audit_logs`（**F2**）；发邮件；改 `daily-fix.sh` 选单。**residual**：落盘 **F12**（§2.52）；CLI/cron 壳 **F13**；本机挂载 **F14**。
 - **分析提案写入 process-backlog（F12）**：消费 F11 提案对象，**只**改 `docs/process-backlog.md`：追加 `assist`+`todo` 行（来源列=`reason`，任务列含现象与推荐）或待决行；已有同 `reason` 的 `todo` 则**跳过追加且不降优先级**（降优先级仍属 `process-decide`）；单次写入后新增行不得出现 `| auto |`；可写修订记录一行说明来源为日志分析。单测见 §2.52 `UT-LOG-WRITE-*`。**不做**：改业务 `docs/backlog.md`；替代/删除/绕过 `process-decide`「满 3 次才动」；把未冻项标 `auto`；改 `daily-fix.sh` / `weekly-scan.sh`。**residual**：冻成日修 `auto` 仍走拆条或人改分级；邮件附分析摘要另条；CLI/cron 串联属 **F13**（§2.53）。
@@ -2347,3 +2348,26 @@ Prompt 内容来自数据库，不能只依赖客户端 `AI_MAX_INPUT_CHARS` 防
 | `UT-FE-401-10` | 不做：不改后端 401 文案 / `fetchProfile` 非 401 logout | 前置：只读 backlog S22 **不做**与本表断言范围。 | 1. 本表**不**断言后端 JSON `message` 精确文案，不要求改鉴权规则；<br>2. **不**要求删除或改写 `user.ts` `fetchProfile` catch 里「失败即 `logout`」的现有行为；<br>3. PASS 仅约束 axios 错误拦截的 HTTP 状态分流与守卫回归。 |
 | `UT-FE-401-11` | residual：有 token 且无 401 时守卫仍放行 `/settings` | 前置：`localStorage.token = 'still-present'`（可为过期 JWT 字面量）；`isAuthenticated === true`；**不**触发任何 401 响应；`router.push('/settings')`。 | 1. 最终路由为 `settings`（path `/settings`）；<br>2. **不**被重定向到 `login`；<br>3. 证明 residual：过期 JWT 要等一次 401 才离页，守卫不因「看起来像过期」主动踢出。 |
 | `UT-FE-401-12` | 401 后 GET 内存缓存已空（clearCache 生效） | 前置：先经 `get`/`request` 写入至少 1 条 GET 缓存（同用户 key）；再触发 401 拦截；随后用**同一** URL+params 再 `get` 并 stub 网络层计数。 | 1. 401 路径调用了 `clearCache()`（或 `cacheMap` 在拦截后 `size === 0`）；<br>2. 再次 `get` 时网络/adapter 被调用 **≥1** 次（证明未命中旧缓存）；<br>3. 与 UT-FE-401-01 合取：清会话含内存缓存，避免登出后串用户数据。 |
+
+### 4.10 前端行覆盖率补至 ≥60%（E151）
+
+对应 **E151**（`docs/backlog.md` §E151）。只加 Vitest（`frontend/src/**/*.{spec,test}.ts`），不含 E2E。验收：`cd frontend && npm run test:coverage` 摘要 **Lines ≥ 60%**；`docs/qa_report.md` 前端百分比可解析且 ≥60。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| `UT-FE-COV-01` | 面包屑空串 | 调用 `formatBreadcrumbCategoryName('')` / 空白。 | 返回 `''`。 |
+| `UT-FE-COV-02` | 面包屑短名原样 | 长度 ≤ head+tail。 | 原样返回。 |
+| `UT-FE-COV-03` | 面包屑长名截断 | 超长中文名。 | 含 `…` 的 head…tail 形式。 |
+| `UT-FE-COV-04` | breadcrumb store 读写清除 | `setCategoryContext` / `setProblemContext` / `clear`。 | 字段按调用更新后清空。 |
+| `UT-FE-COV-05` | settings 按用户初始化 | 写入 `settings:alice` 后 `initializeForUser`。 | 去掉残留 `dark`；读回 fontSize/偏好。 |
+| `UT-FE-COV-06` | settings toggle/clamp/reset | `toggleAiAssistant` / `togglePreference` / `setFontSize(30)` / `clearPreferences` / `resetAll`。 | fontSize clamp 到 22；偏好可增删；reset 回默认。 |
+| `UT-FE-COV-07` | settings clear 解绑用户 | `initializeForUser` 后 `clear` 再改字体。 | 不再写入原用户 localStorage 键。 |
+| `UT-FE-COV-08` | categoryList API | mock `request.get`。 | `/categories`、`/category-groups` 被调用。 |
+| `UT-FE-COV-09` | problemList API | mock `request.get`。 | `/problems`、companies、keypoints 被调用。 |
+| `UT-FE-COV-10` | problemItem API | mock get/post。 | 详情、创建、generate（force+timeout）路径被调用。 |
+| `UT-FE-COV-11` | ProblemList 挂载拉数渲染 | mock 列表 API；挂载带 `categoryId`。 | 请求发出；文案含题目 briefName。 |
+| `UT-FE-COV-12` | ProblemList 点题与翻题 | 点击列表项；调用 expose 翻题。 | breadcrumb `problemId` 变化；`totalProblems` 等可读。 |
+| `UT-FE-COV-13` | ProblemList 过滤与失败 | 点难度；随后 `getProblems` reject。 | 重新请求；失败后出现「没有更多了」或加载态收口。 |
+| `UT-FE-COV-14` | CategoryList 挂载渲染 | mock groups+categories。 | 渲染分类名。 |
+| `UT-FE-COV-15` | CategoryList 过滤与跳转 | 点分组 chip；点分类行。 | 重载请求；`router.push` 到 `problem-detail` 带 query。 |
+| `UT-FE-COV-16` | CategoryList 分组失败仍加载 | `getCategoryGroups` reject。 | 仍调用 `getCategories` 并渲染列表。 |
