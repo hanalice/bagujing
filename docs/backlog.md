@@ -116,7 +116,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | E13 | feat | gate | auto | done |  |  | pre-commit 拦截暂存区硬编码口令、密钥、私钥与连接串 |
 | E14 | feat | gate | auto | done |  |  | qa-report 采集前后端行覆盖率并写入报告，不因比例失败 |
 | E15 | feat | gate | assist | todo | 10 | high | 历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151） |
-| E151 | feat | gate | auto | todo | 5 | low | 补前端单测把行覆盖率抬到 ≥60%，为 E15 开闸铺路（只加测、不改门禁脚本） |
+| E151 | feat | gate | auto | done | 5 | low | 补前端单测把行覆盖率抬到 ≥60%，为 E15 开闸铺路（只加测、不改门禁脚本） |
 | E16 | feat | gate | assist | todo | 20 | high | PR 新增行覆盖率 ≥80% 才失败（E15 开闸后再升 auto） |
 | E17 | feat | gate | auto | done |  |  | 部署文档 §3 环境变量名与代码及 .env.example 不一致则单测失败 |
 | S12 | fix | scan | auto | done |  |  | 无 Redis 时 middleware 内存 nonce 按 TTL 过期淘汰 |
@@ -502,7 +502,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 
 ### E15
 
-分级保持 `assist`；`risk=high`（门禁自身）。禁止周扫描改成 `auto`。E14 已合入；2026-11-30 报告后端约 70%、前端约 44%。**仅当**前后端历史行覆盖率都 ≥60%（E151 完成后由人确认），才由人把本项改为 `auto`+`high`。
+分级保持 `assist`；`risk=high`（门禁自身）。禁止周扫描改成 `auto`。E14 已合入；E151 后前端行覆盖率已 ≥60%（后端约 70%）。**由人确认报告数字后**把本项改为 `auto`+`high` 即可开闸。
 
 - **做**：改为 `auto` 之后，沿用 E14 的行覆盖率；前端或后端历史低于 60% 时 `qa-report.sh` 退出码非 0，本地钩子与 `qa.yml` 一起拦住。
 - **不做**：改成按分支或语句统计；用缩小 include 或删文件凑门槛；实现 E16 的 diff 门槛；在前端未达 60% 时提前改 `auto`。
