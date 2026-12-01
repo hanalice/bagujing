@@ -86,6 +86,13 @@ fi
 if [ "$(git rev-list --count origin/main..HEAD 2>/dev/null || echo 0)" != "0" ]; then
   echo "队列表收回已提交在本地 main，将随下一条日修 PR 进入 origin。"
 fi
+
+# 月报分拣：收回之后、领取之前。无候选或已有未完成 osv 时退出 0，不发信。
+if ! "$PROJECT_ROOT/scripts/automation/pick-vulnerability-upgrade.sh" --commit; then
+  echo "漏洞月报分拣或入队提交失败，本次不新开日修。"
+  automation_record daily-fix-cron "" cron unknown 1 "" ""
+  exit 1
+fi
 # shellcheck source=lib/git-sandbox.sh
 source "$PROJECT_ROOT/scripts/automation/lib/git-sandbox.sh"
 
