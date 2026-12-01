@@ -1,7 +1,7 @@
 /**
- * C21：对 LIKE 召回的 RAG snippet 做确定性规则打分并排序。
+ * C21/S26：对 FTS/LIKE 汇总后的 RAG snippet 做本地规则打分、排序与 topK 裁剪。
  * 优先级：标题命中 > 要点命中 > 同分类 boost；指定 problemId 固定置顶。
- * 不调用 LLM、不使用 FTS/向量。
+ * 不调用 LLM、不接向量索引、不读 env 调权重或 K。
  */
 
 /** 标题命中权重（brief_name / 分类 name） */
@@ -10,6 +10,8 @@ export const RAG_SCORE_TITLE = 100;
 export const RAG_SCORE_KEYPOINTS = 10;
 /** 与请求 categoryId 相同的同分类 boost */
 export const RAG_SCORE_CATEGORY_BOOST = 1;
+/** S26：本地规则 rerank 后的 topK（写死，禁止 env 覆盖） */
+export const RAG_TOP_K = 6;
 
 // 规范化查询串，供大小写不敏感包含判断。
 const normalizeQuery = (query) => String(query ?? '').trim().toLowerCase();
@@ -115,6 +117,22 @@ function stripRecallIndex(items) {
   return items.map((item) => {
     const copy = { ...item };
     delete copy._recallIndex;
+    return copy;
+  });
+}
+
+/**
+ * S26 本地规则 rerank 层：统一汇总候选 → 固定规则打分排序 → 按 RAG_TOP_K 截断并剥离 score。
+ * 供 buildRagContext 在 FTS/LIKE（及主键条）召回之后调用；不接向量/外部重排/模型打分。
+ * @param {object[]} snippets
+ * @param {{ query?: string, categoryId?: *, problemId?: * }} options
+ * @returns {object[]} 不含 score 的截断列表
+ */
+export function rerankRagSnippets(snippets, { query = '', categoryId, problemId } = {}) {
+  const ranked = scoreRagSnippets(snippets, { query, categoryId, problemId });
+  return ranked.slice(0, RAG_TOP_K).map((item) => {
+    const copy = { ...item };
+    delete copy.score;
     return copy;
   });
 }

@@ -142,7 +142,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S22 | fix | user | auto | done | 10 |  | 401 清会话并离开设置页；无 token 访问 /settings 进入登录 |
 | S23 | fix | user | auto | done | 20 |  | 登录与注册支持 Tab 焦点与 Enter 提交 |
 | S25 | fix | user | auto | done | 40 |  | generate 首次结构化解析失败时同请求再试一次上游 |
-| S26 | feat | scan | auto | todo | 130 | high | D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引） |
+| S26 | feat | scan | auto | waiting_ack | 130 | high | D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引） |
 | S27 | feat | scan | auto | todo | 140 | high | D4 子项：解析近似缓存仅覆盖非个性化请求，命中门槛与失效边界可测 |
 
 
@@ -614,3 +614,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-11-30 | S21 完成：getMetrics 导出 latencyBuckets 四档延迟计数 |
 | 2026-11-30 | harness 定稿：队列表加 risk 列；E15/E16 提优先级；新增 E151（前端覆盖率≥60%，auto+low）；合入棘轮见 automation-harness.md |
 | 2026-11-30 | 覆盖率约定：报告多指标、硬门槛仅 Lines；Branch 棘轮暂不做（见 automation-harness §3.5.1） |
+| 2026-12-01 | S26 旁路待手合：D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引）（risk=high Draft） |

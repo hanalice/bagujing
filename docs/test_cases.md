@@ -34,6 +34,7 @@
 - **对齐 security-ai-guard 月配额措辞 (S14)**：只改公开文档 `docs/security-ai-guard.md`（及锁文档的只读单测，风格对齐 **S8/S11**）：凡「日/月配额」等暗示**月**配额已计数或已有月限额 env 的措辞，改为与代码一致——仅有按 UTC `nowDayKey` 的**日**配额（全局 env + `ai_clients` / 审计汇总）；不得写月限额已落地；文末「配额迁移到 Redis / 配额完全态」若仍含「日/月」字样须改为「日配额」（S13 合入后日计数可 `[x]`，月配额仍未完成）。静态读文档锁约见 §2.45 `UT-DOC-MONTH-*`。**不做**：改 `ai-guard.js` 或任何运行时代码；实现月配额或用户/角色配额；打开签名默认值；抢做 S13 的 Redis 配额实现。**residual**：真要做月限额或用户级配额需另开条目（含产品口径与 schema）；公开文档不写利用步骤。
 - **可选 AI_METRICS_TOKEN 保护 /api/metrics (S16)**：新增可选 env `AI_METRICS_TOKEN`；**非空**时 `GET /api/metrics` 必须携带匹配令牌（`Authorization: Bearer <token>`，或实现选定的等价约定头），否则 HTTP **401** 且响应正文**不得**含 `ai_guard_requests_total` 等指标行；**未设置或空字符串**时保持现网可匿名拉取（既有 `qa-verify.js` **MON-01** 仍过）。单测锁「未配置可匿名 / 已配置缺令牌 401 / 令牌正确 200 且含 `ai_guard_requests_total`」（§2.47 `UT-METRICS-*` / §3.25 `SEC-METRICS-*`）。可同步 `backend/.env.example`、部署文档 §3 与 `docs/security-ai-guard.md` 一句现状（满足 **E17** 三方一致）。**不做**：把未配置时的默认改成强制鉴权；改指标字段名或语义；要求生产必须配置该变量；引入真 Prometheus 集群。**residual**：生产是否设令牌、网络层隔离属运维，不改代码默认开放行为。
 - **getMetrics 导出 latencyBuckets 四档延迟计数 (S21)**：`finalize` 已按耗时累计进程内 `latencyBuckets` 四档（`<1s` / `<3s` / `<10s` / `≥10s`，阈值 1000/3000/10000 ms）；本项要求 `getMetrics()`（及经 `GET /api/metrics` 的正文）把四档导出为 Prometheus 文本计数器（约定名如 `ai_guard_latency_bucket{le="1"}` / `{le="3"}` / `{le="10"}` / `{le="+Inf"}`，或等价固定标签；单测锁关键字与四档数字）。既有 `ai_guard_requests_total` / `ai_guard_tokens_total` / `ai_guard_errors_total` / `ai_guard_rejections_total` 与 **MON-01** / `UT-METRICS-*` **不破**（§2.58 `UT-METRICS-BUCKET-*` / §3.29 `IT-METRICS-BUCKET-*`）。**不做**：接真 Prometheus 集群；改现有请求/Token/拒绝计数器语义；要求生产必须刮取该指标。**residual**：进程内累计，多 worker 不聚合；直方图精确分位另条。
+- **FTS/LIKE 召回后本地规则 rerank 与 topK（S26 / D3 子项）**：后端检索链路在 FTS（失败回退 LIKE）与 categories LIKE 召回之后，**统一汇总**候选 → 固定规则打分排序（`scoreRagSnippets` / 等价本地 rerank 层）→ 按写死 `topK`（现 `maxSnippets=6`）截断再交给 prompt（**C1** 只消费已截断有序列表）。分值常量写死并单测锁定（标题 > 要点 > 同分类 boost）；FTS 异常时 LIKE 回退**仍**经同一 rerank+topK。单元见 §2.59 `UT-RAG-RERANK-*`，集成见 §3.30 `IT-RAG-RERANK-*`。**不做**：向量索引、外部重排服务、在线学习权重、模型打分 rerank；修改 **C1** 预算器职责边界。**residual**：召回质量阈值与向量混排仍属 D3 父项后续子项；本项只冻「本地规则 rerank + topK」。召回介质本身见 **C22**（§2.23 / §3.12）；规则优先级溯源见 **C21**（§2.22 / §3.11）。
 - **无 Redis 时限流内存 Map 淘汰已过期窗口键 (S17)**：`backend/src/security/ai-guard.js` 在**无 Redis** 走 `takeFixedWindow` 的三条内存限流 Map（`routeClientMinute` / `routeClientHour` / `routeIpMinute`）上，已过期窗口键必须被淘汰——访问时删除重建，并惰性扫掉其它 `now >= resetAt` 的条目，**或**在 `resetAt` 用 `setTimeout` 删除该键（二选一即可）。单测注入假时钟后，过期键不再留在 Map 内（**即使不再 take 同一 key**）（§2.48 `UT-RATE-TTL-*` / §3.26 `SEC-RATE-TTL-*`）。有 Redis 时仍只走现有 `INCR`+TTL（**B51**），本项不改。**不做**：改默认限流数字；改 Redis 键格式；引入真 Redis 集成测；扩大为通用 LRU 框架。**residual**：无 Redis 时限流仍单进程有效；公开表不写刷量步骤。
 - **finalize/reject 审计页上下文贯通 + CORS 页头 (S19)**：`ai-guard.js` 的 `finalize`（allow）与 `reject` 调用 `appendAudit` 时，须带上 middleware 已写入 `req.aiGuard` 的 `actionName`、`pageTitle`、`userAgent`，以及 `pagePath`（非空 `x-page-path` 用其，否则回退 `req.path`）。SQL `page_path` 绑定优先 `payload.pagePath`，缺省再回退 `payload.path`；NDJSON 同步含上述字段。`corsOptions.allowedHeaders` 补齐 `X-Page-Path`、`X-Page-Title`、`X-User-Id`（大小写与现有六头风格一致）。单测见 §2.57 `UT-AUDIT-PAGE-*` / `UT-CORS-*`；安全回归见 §3.27。既有 **S9** identifier 用例（§2.34 / §3.21）不破。**不做**：改表 schema/列名；强制前端必发 `x-page-*`；把这些头当鉴权凭据；改 S9 登录态忽略伪造 `x-user-id`；改 reason 名。**residual**：前端未发 `x-page-path` 时 `page_path` 仍为 API `req.path`；助教/解析是否主动附带页头另条。
 - **前端多层级质量保障体系 (Frontend QA Strategy)**：
@@ -176,7 +177,7 @@
 
 对应 **C1 / P1-3**（与 **C21 / P1-2** 的边界）：`/api/chat` 与 `/api/problems/:id/answer/generate` 的模型请求不得把 RAG snippet 以 pretty-print JSON 原样塞入 prompt。被测 Prompt builder 必须暴露或注入同一份预算配置（至少含 `maxDescChars`、`maxChars`），测试不得另写一套阈值；字符数按最终发往模型的各消息 `content` 的 JavaScript `String.length` 累加。描述/要点超限统一保留前缀并以一个 `…` 结尾。
 
-**合法预算**（默认 `maxChars`，或注入值仍 `>=` system + 题面 + 固定标签预留长度）：全部 message 字符和 `<= maxChars`（`system.length + context.length + user.length`）；system 与题面完整；context 输出短 bullet。**检索打分 / rerank 不在 C1 范围**（见 §2.22 **C21**）；进入 builder 的 `snippets` 视为**已排序列表**，builder **须保持相对顺序**装入 bullet，超总预算时**只从队尾**丢掉整条，禁止截断队首/当前高分条，禁止按 `type`（`problem`/`category`/`other`）重排覆盖分数序，禁止截断 system/题面。
+**合法预算**（默认 `maxChars`，或注入值仍 `>=` system + 题面 + 固定标签预留长度）：全部 message 字符和 `<= maxChars`（`system.length + context.length + user.length`）；system 与题面完整；context 输出短 bullet。**检索打分 / rerank / topK 不在 C1 范围**（规则序见 §2.22 **C21**；FTS/LIKE 召回后本地 rerank+topK 冻结见 §2.59 **S26**）；进入 builder 的 `snippets` 视为**已排序且已 topK 截断的列表**，builder **须保持相对顺序**装入 bullet，超总预算时**只从队尾**丢掉整条，禁止截断队首/当前高分条，禁止按 `type`（`problem`/`category`/`other`）重排覆盖分数序，禁止截断 system/题面。
 
 **非法预算**（`maxChars` 小于预留长度）：builder 必须设置 `budgetError === reserved_exceeds_max_chars`，**不得**截断 system/题面去凑上限；路由不得再调用上游模型。该场景与合法硬上限分列用例，禁止用 `maxChars=10` 去否证 UT-03。`it()` 标题须包含下表 ID。
 
@@ -349,7 +350,7 @@ C22 合入后 problems 关键字召回主路径改为 FTS（失败回退 LIKE）
 
 **不做**（本项用例若反向要求则 FAIL）：引入 FTS5 虚表 / `MATCH` 查询；向量检索；调用主聊天模型（`model.invoke` / `model.stream` / 等价上游）做打分或摘要。
 
-**residual**：FTS5 虚表、查询走 FTS、失败回退 LIKE 见 **C22 / §2.23 / §3.12**；混合向量 rerank 见 **D3**。本表不得把 C22/D3 能力写成 C21 PASS 条件。C22 合入后：UT-RAG-RANK-05/08 中「禁止 FTS / 必须仅 LIKE」仅作为 **C21 交付树** 历史契约；合入后召回主路径与回退由 §2.23 锁定，本表仍锁「规则打分优先级 / problemId 置顶 / 不调主聊天模型」——无论召回来自 FTS 还是 LIKE 回退，打分序契约不变。
+**residual**：FTS5 虚表、查询走 FTS、失败回退 LIKE 见 **C22 / §2.23 / §3.12**；**本地规则 rerank 层 + topK 截断契约**（统一汇总 FTS/LIKE 候选后打分再截断、常量写死、不接向量）见 **S26 / §2.59 / §3.30**；召回质量阈值与向量混排仍属 **D3** 父项后续。本表不得把 C22/S26/D3 向量能力写成 C21 PASS 条件。C22 合入后：UT-RAG-RANK-05/08 中「禁止 FTS / 必须仅 LIKE」仅作为 **C21 交付树** 历史契约；合入后召回主路径与回退由 §2.23 锁定，本表仍锁「规则打分优先级 / problemId 置顶 / 不调主聊天模型」——无论召回来自 FTS 还是 LIKE 回退，打分序契约不变；S26 在此之上再冻「汇总 → rerank → topK」时序与常量字面。
 
 测法：优先导出/抽取可测的 `scoreRagSnippets`（或等价纯函数）+ `buildRagContext`；用隔离 SQLite fixture 写入可控 `brief_name` / `key_points_json` / `category_id`；禁止依赖真实上游 LLM。`it()` 标题须包含下表 ID。
 
@@ -377,7 +378,7 @@ C22 合入后 problems 关键字召回主路径改为 FTS（失败回退 LIKE）
 
 **不做**（本项用例若反向要求则 FAIL）：向量/embedding 检索或向量索引；删除/禁用 LIKE 回退分支（仅 FTS、无 fallback）。
 
-**residual**：向量与 FTS 混合 rerank 见 **D3**。本表不得把 D3 能力写成 C22 PASS。categories 关键字召回可继续 LIKE（C22 契约只强制 `problems` FTS）；有 `problemId`/`categoryId` 时主键取条路径不变。
+**residual**：FTS/LIKE 召回之后的**本地规则 rerank + topK** 冻结见 **S26 / §2.59 / §3.30**；召回质量阈值与**向量**混排仍属 **D3** 父项后续。本表不得把 S26/D3 向量能力写成 C22 PASS。categories 关键字召回可继续 LIKE（C22 契约只强制 `problems` FTS）；有 `problemId`/`categoryId` 时主键取条路径不变。
 
 测法：隔离 SQLite fixture；导出或可调用的 `rebuildProblemsFts(pool)`（名称以实现为准）+ `buildRagContext`；spy `db.all`/`db.exec` 记录 SQL；用 stub 强制 FTS 抛错验证回退。禁止依赖真实上游 LLM。`it()` 标题须包含下表 ID。
 
@@ -1647,6 +1648,58 @@ C22 合入后 problems 关键字召回主路径改为 FTS（失败回退 LIKE）
 | UT-METRICS-BUCKET-10 | 不做：不接真 Prometheus；不改既有语义；不强制刮取 | 前置：只读 backlog S21 **不做**；本文件断言仅解析 `getMetrics()` 字符串。 | 1. PASS **不**要求连接真 Prometheus 集群、改请求/Token/拒绝计数语义、生产必须配置刮取；<br>2. 测码零次对真实 Prometheus remote_write / 集群 HTTP；<br>3. 以「必须改名既有计数器 / 必须接集群」为 FAIL 条件则本行设计错误。 |
 | UT-METRICS-BUCKET-11 | residual：仅进程内；不要求分位/跨 worker | 前置：只读 backlog S21 residual；单进程 Guard 实例上累计。 | 1. 本表只断言**当前进程** `getMetrics()` 数字；**不**要求多 worker 聚合一致；<br>2. 正文**不**要求出现 histogram quantile / 更细分位行才算 PASS；<br>3. 与 residual「多 worker 不聚合；直方图精确分位另条」一致。 |
 
+### 2.59 S26 FTS/LIKE 召回后本地规则 rerank 与 topK 裁剪（不接向量）（`backend/src/tests/rag-rerank.test.js` → `rag-rank.js` `scoreRagSnippets` / 分值常量 + `server-express.js` `buildRagContext`；可与 §2.22 / §2.23 同夹具联立）
+
+对应 **S26**（`docs/backlog.md` §S26；D3 子项）。相对 **C21**（规则优先级）与 **C22**（FTS 主路径 / LIKE 回退）：本项冻结「召回之后」的**本地规则 rerank 层**与 **`topK` 截断**契约——统一汇总候选、写死分值常量、截断后再交给 prompt；**不**接向量索引。
+
+流水线契约：
+
+```
+主键注入（可选）
+  + problems：FTS MATCH（失败 → LIKE）
+  + categories：LIKE
+→ 统一汇总去重候选
+→ 本地规则 rerank（scoreRagSnippets；常量写死）
+→ topK 截断（现 maxSnippets=6）
+→ buildPromptMessages（C1：只保序、只从队尾丢；不重打分）
+```
+
+**做**：
+
+1. 后端检索链路在 FTS/LIKE（及 categories LIKE、主键条）之后有可指认的本地 rerank 层：对**统一汇总**后的候选按固定规则打分并排序。
+2. 排序后再按写死 `topK`（现网 `maxSnippets === 6`，禁止读 env 改 K）截断，截断结果才进入 SSE `context.snippets` / Prompt builder。
+3. 分值常量写死且单测锁定：`RAG_SCORE_TITLE === 100`、`RAG_SCORE_KEYPOINTS === 10`、`RAG_SCORE_CATEGORY_BOOST === 1`（或导出同名常量；相对序仍须标题档 > 要点档 > 同分类 boost）。
+4. FTS 异常走 LIKE 回退后，**仍**经同一 rerank + topK（不得跳过打分直接盲截断插入序）。
+
+**不做**（本项用例若反向要求则 FAIL）：接入向量索引 / embedding；外部重排 HTTP/SDK；在线学习或运行时改写权重；主聊天模型（`invoke`/`stream`）打分 rerank；修改 **C1** 预算器职责（禁止在 builder 内重排、按 `type` 覆盖分数序、或自行扩大 topK）。
+
+**residual**：召回质量阈值（「不够好再扩召回」）与向量混排仍在 D3 父项后续；本表 PASS **不**要求质量门槛或向量支路。召回介质细节仍由 §2.23 锁；规则优先级样例可与 §2.22 联立，但常量字面与「汇总→topK」时序以本表为准。
+
+**协议 / 时序**（下一阶段 `it()` 须对齐）：
+
+1. 隔离 SQLite fixture；`rebuildProblemsFts`（或启动路径）就绪；spy `db.all`/`db.get` SQL；stub 上游 LLM 为零调用（本表优先测 `buildRagContext` / `scoreRagSnippets` 纯路径）。
+2. 调用 `buildRagContext({ message, categoryId?, problemId? })`（或导出的 rerank+topK 入口）。
+3. 断言：返回数组长度 `<= topK`；相对序为规则分降序（或 `problemId` 置顶后其余降序）；返回对象**不含**对外 `score` 字段（内部打分可在 rerank 纯函数阶段断言）；连续两次同入参顺序稳定。
+4. FTS 失败夹具：DROP/stub 虚表 → LIKE 召回 → 仍见 `scoreRagSnippets` 序与 `length <= topK`。
+5. 边界：静态/运行时证明无向量依赖、无外部 rerank URL、权重常量不被 `process.env` 覆盖；C1 fixture 入参为已截断列表且 builder 不调用打分函数。
+
+**测法**：`node:test` + `node:assert/strict`；建议文件 `backend/src/tests/rag-rerank.test.js`（可 import `RAG_SCORE_*` / `scoreRagSnippets` / `buildRagContext`）。禁止真上游、真向量库、外网重排服务。`it()` 标题须包含下表 ID。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| UT-RAG-RERANK-01 | 流水线：汇总候选 → 规则 rerank → 再 topK | 前置：无 `problemId`；`message` trim 后 `>= 2`；fixture 写入 >6 条可被 FTS 或 LIKE 命中的 problem（标题命中强度可区分）；spy SQL；调用 `buildRagContext`（文件：`backend/src/tests/rag-rerank.test.js`）。 | 1. 召回阶段先产生候选集合（FTS `MATCH` 或失败后的 problems `LIKE`，及可选 categories `LIKE`），**不得**在 SQL 层用 `LIMIT = topK` 盲截断替代 rerank；<br>2. 返回数组长度 `=== min(候选去重后, topK)` 且 `<= 6`；队首规则分 ≥ 队尾；<br>3. 调用序可观测为「召回 SQL → `scoreRagSnippets`（或等价）→ `slice(0, topK)`」，而非「未打分插入序直接截断」。 |
+| UT-RAG-RERANK-02 | 统一汇总：FTS problem + LIKE category 同池打分 | 前置：FTS 可用；query=`缓存`；fixture：problem P 标题含「缓存」；category C 的 `name` 含「缓存」（仅 categories LIKE 可命中）；二者一并进入 `buildRagContext`；无 `problemId`。 | 1. 返回列表可同时含 `type==='problem'` 的 P 与 `type==='category'` 的 C（均在 topK 内时）；<br>2. 二者相对序由**同一套**规则分决定（标题命中档权重大于要点/描述档），不是「先全部 problem 再全部 category」的固定 type 桶序覆盖分数；<br>3. 上游/LLM 调用次数为 0。 |
+| UT-RAG-RERANK-03 | 分值常量写死：TITLE=100 / KEYPOINTS=10 / BOOST=1 | 前置：直接读导出常量 `RAG_SCORE_TITLE`、`RAG_SCORE_KEYPOINTS`、`RAG_SCORE_CATEGORY_BOOST`（`rag-rank.js`）；分别设置 `process.env` 伪权重（若实现误读 env）后重新 import 或调用打分；用单条 snippet 断言 `scoreRagSnippet` 数值。 | 1. 常量精确等于 **100** / **10** / **1**；且 `100 > 10 > 1`；<br>2. 标题命中得分含 100、仅要点命中含 10、仅同分类 boost 为 1（可叠加时为代数和，如标题+boost=`101`）；<br>3. 修改伪 env **不得**改变上述字面与得分（证明「写死」而非可运营调参）。 |
+| UT-RAG-RERANK-04 | topK 写死为 6：截断在 rerank 之后 | 前置：构造 ≥8 条去重后候选（纯函数可直接喂 `scoreRagSnippets` 再模拟 `slice`，或经 `buildRagContext` 召回）；规则分严格递减可区分；`topK`/`maxSnippets` 不得由 env 改为其它值。 | 1. 最终输出长度精确为 **6**（候选 >6 时）；保留的是分数最高的 6 条（或 `problemId` 置顶占用 1 席后其余按分填满）；<br>2. 被截掉的低分 id **不**出现在返回数组；<br>3. 源码/导出断言 `maxSnippets`/`TOP_K` 字面为 `6`，读 env 改 K 不得改变截断长度。 |
+| UT-RAG-RERANK-05 | FTS 异常 LIKE 回退后仍 rerank+topK | 前置：无 `problemId`；query `>= 2`；fixture 题可被 `LIKE` 命中且 >6 条；强制 FTS 失败（DROP 虚表或 stub `MATCH` 抛错）；调用 `buildRagContext`。 | 1. **不**向调用方抛未捕获异常；返回数组；<br>2. spy：FTS 失败后执行 problems `LIKE`；随后顺序仍为规则分降序，`length <= 6`；<br>3. 证明 S26「FTS 异常时 LIKE 回退仍保留」且回退路径**不**跳过本地 rerank。 |
+| UT-RAG-RERANK-06 | 去重：主键条与关键字召回同一 id 只留一条 | 前置：`problemId=42`；`message` 关键字亦能 FTS/LIKE 命中题 42 与其它题；调用 `buildRagContext`。 | 1. 返回中 `id==42` 的 problem **恰好 1** 条，且位于下标 `0`（置顶）；<br>2. 总长度 `<= 6`；其余位按规则分降序且无第二份 42；<br>3. 去重发生在 rerank/汇总层，不得因重复 id 占满 topK。 |
+| UT-RAG-RERANK-07 | 对外输出剥离内部 score | 前置：召回后经 `buildRagContext` 得到 snippets（候选 ≥1）。 | 1. 返回的每一项 **不含** 可枚举的 `score` 字段（或 `JSON.stringify` 后无 `"score"` 键）；<br>2. 纯函数 `scoreRagSnippets` 阶段允许带 `score` 供单测断言；<br>3. 证明 topK 输出给 prompt/SSE 的契约面不泄露内部打分。 |
+| UT-RAG-RERANK-08 | 不做：无向量 / 无外部重排 / 无在线学习 / 无模型打分 | 前置：静态检查 S26 相关实现（`buildRagContext`、`rag-rank.js`、新建 rerank 模块）与一次 `buildRagContext` 的 SQL/网络；**须** stub `getLlmModel` / `invoke` / `stream`（可用抛错 stub + 拦截 `fetch`），再跑 `scoreRagSnippets` / `rerankRagSnippets` / `buildRagContext`。 | 1. **不出现** embedding API、向量索引客户端、外部 rerank HTTP/SDK；`rag-rank.js` 无 `getLlmModel`/`invoke`/`stream`/`createLlmModel`；<br>2. 打分路径上游 LLM 调用次数均为 **0**（stub 计数未增、`fetch` 未触达）；无「根据反馈改权重」的运行时学习写入；<br>3. 本用例不得把「向量混排（D3 后续）」写成 S26 PASS。 |
+| UT-RAG-RERANK-09 | 不做：不修改 C1 预算器职责边界 | 前置：A) 只读 `prompt-budget` / C1 入口：入参为已排序 snippets；B) spy `scoreRagSnippets`（或 rerank 入口）在**仅**调用 `buildPromptMessages` 时的次数；C) 对照 backlog S26「不做：修改 C1 预算器职责边界」。 | 1. C1 builder **零次**调用规则打分/rerank；**不**按 `type` 重排覆盖分数序；**不**把 topK 从 6 扩到更大；<br>2. 超预算时仍只从队尾丢整条（与 UT-PROMPT-BUDGET-04/06 合取）；<br>3. FAIL：在 C1 内重新打分、引入向量、或把 topK 职责下沉进预算器。 |
+| UT-RAG-RERANK-10 | residual：不要求召回质量阈值或向量混排 | 前置：只读 backlog S26 residual；本表夹具仅本地规则。 | 1. PASS **不**要求「召回不足则扩窗/阈值」逻辑，也**不**要求向量支路或 FTS+向量混排；<br>2. 允许仅 FTS 或仅 LIKE 回退 + 本地规则即完成本项；<br>3. 与 residual「本项只冻结本地规则 rerank + topK」字面一致。 |
+| UT-RAG-RERANK-11 | 同分 tie-break 稳定可复现 | 前置：两条 snippet 规则分相等（如同为标题命中、同分类）；打乱输入序；连续两次调用 `scoreRagSnippets` / `buildRagContext`。 | 1. 两次输出相对序完全一致；<br>2. tie-break 策略固定（原召回下标稳定排序，或 id 字符串升序——测码注释写死一种并断言）；<br>3. 不依赖 `Math.random` / 时钟。 |
+| UT-RAG-RERANK-12 | 短 query 不进入关键字召回 rerank 池 | 前置：无 `problemId`；`message` 为 `''` 与 `'a'`；库内有可命中题；spy SQL。 | 1. 无 FTS `MATCH`、无关键字 `LIKE`；<br>2. 不因短 query 产生「仅关键字召回」候选后再 topK；<br>3. 显式 `categoryId`/`problemId` 主键条仍可注入（与 UT-RAG-RANK-06 / UT-RAG-FTS-06 合取），长度仍 `<= 6`。 |
+
 ---
 
 ## 3. 安全防护与集成测试用例 (Security & Integration)
@@ -2015,6 +2068,21 @@ Prompt 内容来自数据库，不能只依赖客户端 `AI_MAX_INPUT_CHARS` 防
 | IT-METRICS-BUCKET-04 | MON-01 回归：未配置令牌仍只依赖 requests_total | 前置：进程未设 `AI_METRICS_TOKEN`；跑 `qa-verify.js` Phase 2 或等价匿名 `fetch /api/metrics`。 | 1. assert 仍通过：正文含 **`ai_guard_requests_total`**；<br>2. S21 追加 latency 行**不得**导致该 assert 失败或删掉该计数器；<br>3. 与 §3.25 **MON-01** 预期第 3 点合取。 |
 | IT-METRICS-BUCKET-05 | reject 后 HTTP 指标：rejections 增、latency 档不因 reject 单独 +1 | 前置：匿名可拉 metrics；记录基线四档与 `ai_guard_rejections_total`；触发一次稳定 `reject`（如 `origin_blocked`）；再 `GET /api/metrics`。 | 1. `ai_guard_rejections_total`（或 `rejections_by_reason`）相对基线增加；<br>2. 四档 latency 数值与 reject 前一致（本行不混入并行 finalize）；<br>3. 与 UT-METRICS-BUCKET-08 合取。 |
 | SEC-METRICS-BUCKET-01 | 不做 / residual 边界 | 前置：只读 backlog S21 **不做**与 residual。 | 1. PASS **不**要求真 Prometheus 集群、改既有请求/Token/拒绝计数语义、生产强制刮取、多 worker 聚合或精确分位行；<br>2. 公开用例不写「如何伪造 latency 指标绕过告警」类利用步骤；<br>3. 承认进程内累计属 residual，不以跨进程数字一致为 FAIL。 |
+
+### 3.30 S26 本地规则 rerank + topK 与 chat SSE / C1 集成（`backend/src/tests/rag-rerank-integration.test.js`；可与 §3.11 / §3.12 同进程夹具联立）
+
+对应 **S26** 在真实 HTTP 路径上的集成：经 `app.handle` 或真实 `/api/chat` handler 走鉴权 → Guard → `buildRagContext`（FTS 或 LIKE 回退 → **统一汇总** → 本地 rerank → **topK**）→ `sendSSE(context)` → `buildPromptMessages`（**C1**）→ stub 上游。须同时锁：SSE `context.snippets` 长度 `<= topK`、规则序、FTS 失败回退后仍 rerank、C1 **不**重打分、客户端不得注入分数/`topK`/向量开关。模型 stub 只捕获 messages 并产出短 delta，**不得**参与检索或 rerank。单元常量与纯函数见 §2.59。`it()` 标题须包含下表 ID。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| IT-RAG-RERANK-01 | chat：FTS 召回经 rerank+topK 后进 SSE 与 prompt | 前置：FTS 已重建；隔离 SQLite 写入 ≥7 条可命中 problem（标题命中强度可区分队首/队尾）；有效登录且 `chat_ai`；`POST /api/chat` body `{ "message": "<同一关键字>" }`（**无** `context.problemId`）；合法预算；stub `model.stream` 捕获 messages 后产出一个 delta；spy SQL。 | 1. HTTP `200`，`Content-Type: text/event-stream; charset=utf-8`；事件序 `context` → `delta` → `done`；<br>2. 首帧 `type:context` 的 `snippets` 为数组，`length <= 6`，且规则分降序（队首标题命中强于队尾）；条目**无** `score` 字段；<br>3. 上游第 2 条 context 槽 bullet 相对序与 SSE snippets 一致（预算未再裁掉时）；`finalize` 一次且 `reason === 'stream_done'`；上游调用恰好 **1** 次（rerank 未额外调模型）。 |
+| IT-RAG-RERANK-02 | FTS 失败 LIKE 回退：SSE 仍为 rerank 后 topK | 前置：同登录；fixture 题可被 `LIKE` 命中；发请求前破坏 FTS（DROP 虚表或 stub `MATCH` 抛错）；`POST /api/chat` 同关键字；stub 上游。 | 1. **不**因 FTS 失败返回 5xx 或非 SSE JSON 错误体；HTTP `200` SSE 序仍为 `context` → `delta` → `done`；<br>2. spy：FTS 失败后执行 problems `LIKE`；`context.snippets.length <= 6` 且顺序为规则分而非盲目插入序；<br>3. 上游调用恰好 1 次；审计 `stream_done`（与 UT-RAG-RERANK-05 / IT-RAG-FTS-02 合取：回退保留且仍经本地 rerank）。 |
+| IT-RAG-RERANK-03 | 汇总 categories LIKE + problems FTS 后同池排序可见 | 前置：FTS 可用；fixture：**同一关键字**下同时有 problem 标题命中条与 category `name` 命中条（可另备仅要点命中的 problem 证明非 type 桶）；`POST /api/chat` 无 `problemId`；合法预算使二者均可进入 context 槽；stub 上游。 | 1. SSE `snippets` 在 topK 内**同时**出现该 problem 与该 category；<br>2. 相对序由服务端规则分决定（标题命中 category 可排在仅要点 problem 前；不是客户端 type 桶）；<br>3. HTTP 200 SSE；上游 context 槽若二者均保留，则 bullet 序与 snippets 一致。 |
+| IT-RAG-RERANK-04 | C1 只消费 topK 后列表：收紧预算从队尾丢 | 前置：固定高分题 H 与低分题 L（rerank 序 H→L，且均进入 topK）；注入合法但较小的 `AI_PROMPT_MAX_CHARS` / `promptBudget.maxChars`，使 H+L 超 context 预算、仅 H 可装入；`POST /api/chat` 无 `problemId`；stub 捕获上游。 | 1. SSE `snippets` 序仍为 H 在 L 前（或至少 builder 入参如此）；<br>2. 上游 `context` 槽含 H、**不含** L（从队尾丢整条）；<br>3. **不得**在 C1 内重跑 rerank / 按 `type` 重排导致「丢 H 留 L」；证明 S26 **不做**修改 C1 职责边界。 |
+| IT-RAG-RERANK-05 | problemId 置顶占用 topK 一席且无重复 | 前置：库内题 `42` 与 ≥6 条其它可命中题；`POST /api/chat` body 含 `context.problemId=42` 与可命中关键字；stub 上游。 | 1. `snippets[0].id == 42` 且 `type==='problem'`；全文仅一条 42；<br>2. `snippets.length <= 6`；其余位为关键字候选规则序；<br>3. HTTP 200 SSE；上游 context 槽队首含 `#42` 或题 42 名称。 |
+| IT-RAG-RERANK-06 | generate 路径：不因 S26 引入模型/向量 rerank | 前置：`POST /api/problems/42/answer/generate` body `{ "force": true }`；已登录 `study`；spy `invoke`/`stream`/embedding；题 42 无缓存；`invoke` stub 返回合法三字段 JSON（**C41**）。 | 1. 上游 `invoke` 恰好 **1** 次，**零次** chat `stream`，**零次** embedding/外部重排；<br>2. HTTP `200`，`code === 0`，`data.cached === false`；<br>3. RAG 可按主键注入本题；关键字补召回若发生只允许 FTS/LIKE + 本地规则，不得为 rerank 再开模型。 |
+| SEC-RAG-RERANK-01 | 客户端不得注入 score / topK / 向量或外部重排开关 | 前置：合法 `chat_ai`；`POST /api/chat` body 除合法 `message`/`context` 外，故意附加 `snippets`、`scores`、`topK`、`maxSnippets`、`useVector`、`rerankUrl`、`disableRerank`、`learningWeights` 等字段；对照无伪造字段的基线序与长度；stub 上游；spy SQL/网络。 | 1. 服务端**忽略**上述字段：`context.snippets` 仍由服务端汇总+本地规则+写死 topK=6 决定；长度不得被客户端 `topK: 100` 放大；<br>2. **零次**外网重排/向量调用；排序与基线一致（同 message）；<br>3. HTTP 200 SSE；上游调用恰好 1 次；公开断言不写可复现的「如何绕过 rerank」利用步骤。 |
+| SEC-RAG-RERANK-02 | 不做 / residual 边界（集成侧） | 前置：只读 backlog S26 **不做**与 residual；本表断言范围复核。 | 1. PASS **不**要求向量索引、外部重排服务、在线学习权重、模型打分、改 C1 预算器、召回质量阈值或向量混排；<br>2. 本表以 SSE/上游 messages/调用次数为判据，不以「人工抽检 20 问满意度」为自动 FAIL；<br>3. 与 §2.59 UT-RAG-RERANK-08/09/10 合取。 |
 
 ---
 
