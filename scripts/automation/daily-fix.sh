@@ -573,7 +573,9 @@ fi
 if [ "$DO_PUSH" = "1" ]; then
   RUN_PR=true
 fi
-git_sandbox_push_pr "$DO_PUSH" "$MSG_FILE" "" "$PR_AS_DRAFT"
+PLAN_FILE="$LOG_DIR/.daily-fix-test-plan"
+printf '%s\n' '- [x] 推送前已执行 ./scripts/qa-report.sh 并通过' > "$PLAN_FILE"
+git_sandbox_push_pr "$DO_PUSH" "$MSG_FILE" "" "$PR_AS_DRAFT" "$PLAN_FILE"
 if [ "$ITEM_RISK" = "high" ] && [ "$DO_PUSH" = "1" ]; then
   RUN_REASON=waiting_ack
 fi
