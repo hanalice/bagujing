@@ -15,6 +15,7 @@ docs/
 ├── git-commit-convention.md        # Git 提交规范与模板（公开）
 ├── security-ai-guard.md            # AI 网关安全防护专项白皮书（公开）
 ├── dependency-vulnerability-scanning.md # 依赖漏洞月扫与修复步骤（公开）
+├── dependency-upgrade-strategy.md  # 月报合入后的挑包、入队与回滚决议（公开）
 ├── vulnerability-report.md         # 依赖漏洞月报（公开，滚动 PR 覆盖）
 ├── deployment-and-operations.md    # 生产部署与运维工程白皮书（公开）
 ├── deploy-aliyun-ecs.md            # 阿里云 ECS（Alibaba Cloud Linux 3）手动一键部署手册（公开）
