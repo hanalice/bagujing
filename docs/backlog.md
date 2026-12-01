@@ -145,6 +145,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S25 | fix | user | auto | done | 40 |  | generate 首次结构化解析失败时同请求再试一次上游 |
 | S26 | feat | scan | auto | done | 130 | high | D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引） |
 | S27 | feat | scan | auto | todo | 140 | high | D4 子项：解析近似缓存仅覆盖非个性化请求，命中门槛与失效边界可测 |
+| V1 | fix | osv | auto | todo | 150 | high | 升级 backend/package-lock.json 的 proxy-addr 2.0.7→2.0.8；最高 CVSS 9.1；运行时传递依赖；父级 node_modules/express；闭包允许跟着动 forwarded、ipaddr.js；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一 |
 
 
 ---
@@ -539,6 +540,12 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 
 ---
 
+### V1
+
+- **做**：只把 `backend/package-lock.json` 里的 `proxy-addr` 升到 `2.0.8`（当前 `2.0.7`）。若它是直接依赖，只把对应 `package.json` 的范围调到仍属于同一主版本、且装得下 `2.0.8`。子依赖仅限升级前依赖树：forwarded、ipaddr.js。跑 `./scripts/qa-report.sh`。
+- **不做**：不改业务代码，不跨主版本，不改 `qa.yml` 和月扫工作流，不升级闭包之外的包，不把月报其它包一并升掉。
+- **residual**：父级范围装不进的公告留在月报。本项门禁失败不改去升别的包。
+
 ## 修订记录
 
 
@@ -627,3 +634,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-01 | S26 完成：D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引） |
 | 2026-12-01 | 人将 E16 改为 auto+high：PR 新增可执行行行覆盖率低于 80% 则 CI 失败；不补已有代码存量 |
 | 2026-12-01 | 登记 auto E152（优先级 30，risk=high）：只加单测，把前后端历史 Lines 各补到 ≥80%；不改 E15/E16 门禁 |
+| 2026-12-01 | 分拣漏洞月报 b2319bfbfc4bbc21ca6b573a629484f8c357bada：入队 V1 proxy-addr 2.0.7→2.0.8（backend/package-lock.json） |
