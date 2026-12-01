@@ -115,9 +115,10 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | E12 | feat | gate | auto | done |  |  | PR 使用与 E11 同一套提交说明校验 |
 | E13 | feat | gate | auto | done |  |  | pre-commit 拦截暂存区硬编码口令、密钥、私钥与连接串 |
 | E14 | feat | gate | auto | done |  |  | qa-report 采集覆盖率写报告（多指标展示；硬口径 Lines；不因比例失败） |
-| E15 | feat | gate | assist | todo | 10 | high | 历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151） |
+| E15 | feat | gate | auto | todo | 10 | high | 历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151） |
 | E151 | feat | gate | auto | done | 5 | low | 补前端单测把行覆盖率抬到 ≥60%，为 E15 开闸铺路（只加测、不改门禁脚本） |
-| E16 | feat | gate | assist | todo | 20 | high | PR 新增行覆盖率 ≥80% 才失败（E15 开闸后再升 auto） |
+| E16 | feat | gate | auto | todo | 20 | high | PR 新增可执行行行覆盖率低于 80% 则 CI 失败（不补已有代码存量） |
+| E152 | feat | gate | auto | todo | 30 | high | 只加单测，把前后端历史 Lines 各补到 ≥80%（不改 E15/E16 门禁） |
 | E17 | feat | gate | auto | done |  |  | 部署文档 §3 环境变量名与代码及 .env.example 不一致则单测失败 |
 | S12 | fix | scan | auto | done |  |  | 无 Redis 时 middleware 内存 nonce 按 TTL 过期淘汰 |
 | S13 | feat | scan | auto | done |  |  | 有 Redis 时日配额预扣/回补走 Redis，否则内存 Map |
@@ -142,7 +143,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S22 | fix | user | auto | done | 10 |  | 401 清会话并离开设置页；无 token 访问 /settings 进入登录 |
 | S23 | fix | user | auto | done | 20 |  | 登录与注册支持 Tab 焦点与 Enter 提交 |
 | S25 | fix | user | auto | done | 40 |  | generate 首次结构化解析失败时同请求再试一次上游 |
-| S26 | feat | scan | auto | waiting_ack | 130 | high | D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引） |
+| S26 | feat | scan | auto | done | 130 | high | D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引） |
 | S27 | feat | scan | auto | todo | 140 | high | D4 子项：解析近似缓存仅覆盖非个性化请求，命中门槛与失效边界可测 |
 
 
@@ -468,7 +469,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 
 ### E1
 
-已由人拆为 E11–E17。周扫描不得把本父项改回 `todo`，不得把 E15/E16 改成 `auto`，不得把 OSV 接进 `qa.yml` 或让扫描器改本队列。
+已由人拆为 E11–E17。周扫描不得把本父项改回 `todo`，不得改 E15/E16 的分级（人已将 E16 设为 `auto`），不得把 OSV 接进 `qa.yml` 或让扫描器改本队列。
 
 - **依赖漏洞**：每月 OSV-Scanner 出报告，任意等级都记录，不阻断合并。已落地，见 `docs/dependency-vulnerability-scanning.md`。严重与高危仍按后续 milestone 排期。不另开实现项。
 - **口令与密钥**：E13。单独检查，不并进漏洞扫描。
@@ -516,11 +517,19 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 
 ### E16
 
-分级保持 `assist`；`risk=high`。禁止周扫描改成 `auto`。建议在 E15 开闸后再由人改为 `auto`+`high`。
+人已将分级改为 `auto`，`risk=high`（门禁自身）。禁止周扫描改回 `assist`，或把存量补测并进本项。已有代码的 Lines 补到 ≥80% 见 **E152**。本项只测量 PR 本次 diff 的新增可执行行。
 
-- **做**：改为 `auto` 之后，只在 PR 上计算本次 diff 新增可执行行的行覆盖率，低于 80% 则 CI 失败。测试文件与 E2E 不计入。本地 pre-commit 不单独跑 diff。
-- **不做**：改 E15 的历史全库门槛；本地每次提交都做 diff 覆盖率。
-- **residual**：E15 未开闸前不改 `auto`。
+- **做**：只在 PR 上计算本次 diff 新增可执行行的行覆盖率，低于 80% 则 CI 失败。测试文件与 E2E 不计入。本地 pre-commit 不单独跑 diff。
+- **不做**：改 E15 的历史全库门槛；本地每次提交都做 diff 覆盖率；为已合入的旧代码补测试（属 **E152**）。
+- **residual**：日修写用例时的常驻覆盖约束不在本项。本项只装 PR 上的测量闸。
+
+### E152
+
+人已登记为 `auto`+`todo`，`risk=high`（范围跨前后端，只加测但不是窄改）。禁止周扫描改分级、改门槛，或把本项并进 E16。基线见 `docs/qa_report.md`（2026-12-01）：前端 Lines 61.96%，后端 Lines 70.28%。
+
+- **做**：只增加或加固单测，把历史行覆盖率补到 **Lines ≥80%**。后端用 `cd backend && npm run test:coverage`（`src/**`，排除 `src/tests/**`）；前端用 `cd frontend && npm run test:coverage`（只统计 `frontend/src`，不含 E2E）。两端都要达标。同步 `docs/test_cases.md` 的用例 ID，`it()` 标题包含这些 ID。达标后 `docs/qa_report.md` 两端 Lines 可解析且各 ≥80。
+- **不做**：改 `scripts/qa-report.sh` 或 `qa.yml` 的拦截阈值（历史 ≥60% 仍是 **E15**，PR 新增行 ≥80% 仍是 **E16**）；缩小 coverage include 或删文件凑比例；改业务生产代码凑覆盖率；把 E2E 算进行覆盖率；把 Branch/Stmts/Funcs 当达标条件。
+- **residual**：本项做完只抬高现状，不把 80% 写成历史全库门禁。日修每次生成用例时的常驻覆盖约束仍不在本项。
 
 ### E17
 
@@ -615,3 +624,6 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-11-30 | harness 定稿：队列表加 risk 列；E15/E16 提优先级；新增 E151（前端覆盖率≥60%，auto+low）；合入棘轮见 automation-harness.md |
 | 2026-11-30 | 覆盖率约定：报告多指标、硬门槛仅 Lines；Branch 棘轮暂不做（见 automation-harness §3.5.1） |
 | 2026-12-01 | S26 旁路待手合：D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引）（risk=high Draft） |
+| 2026-12-01 | S26 完成：D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引） |
+| 2026-12-01 | 人将 E16 改为 auto+high：PR 新增可执行行行覆盖率低于 80% 则 CI 失败；不补已有代码存量 |
+| 2026-12-01 | 登记 auto E152（优先级 30，risk=high）：只加单测，把前后端历史 Lines 各补到 ≥80%；不改 E15/E16 门禁 |
