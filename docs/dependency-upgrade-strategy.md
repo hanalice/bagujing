@@ -1,6 +1,6 @@
 # 依赖漏洞升级策略
 
-> 状态：决议已定（2026-12-01）。分拣脚本和日修 cron 挂钩尚未实现。实现前不要把月报整表抄进 `docs/backlog.md`。
+> 状态：决议已定（2026-12-01）。分拣脚本是 [`scripts/automation/pick-vulnerability-upgrade.sh`](../scripts/automation/pick-vulnerability-upgrade.sh)，挂在日修 cron 收回队列表之后、领取任务之前。不要把月报整表抄进 `docs/backlog.md`。
 >
 > 扫描怎么跑、滚动 PR 怎么开，见 [dependency-vulnerability-scanning.md](dependency-vulnerability-scanning.md)。本页只规定月报合进 `main` 之后，怎样一条一条进入日修。
 
@@ -66,7 +66,7 @@ Draft 不合就关掉。合进 `main` 之后要撤回，就 revert 那一次只�
 | 门禁失败 | 现有 `qa_failed` 邮件 |
 | Draft 待合 | 现有 `waiting_ack` 邮件：值得合就合，否则关掉 |
 
-分拣挂在日修 cron 里「收回队列表」之后、「领取任务」之前。实现前这段挂钩不存在，月报不会自己变成队列项。
+分拣由 [`scripts/automation/pick-vulnerability-upgrade.sh`](../scripts/automation/pick-vulnerability-upgrade.sh) 挂在日修 cron 里「收回队列表」之后、「领取任务」之前。没有能落地的包只写日志。候选粒度是「一个锁文件里的一个当前版本」：同一包的两个安装版本目标版本不同，不能合成一条。只接受同一主版本的正式修补版。解析到该安装版本的每个父级 range 都要装得下。未分级 CVSS 排在任何数字分数之后。
 
 ## 7. 2026-11-01 月报上的判定
 
@@ -81,3 +81,4 @@ Draft 不合就关掉。合进 `main` 之后要撤回，就 revert 那一次只�
 | 日期 | 说明 |
 | --- | --- |
 | 2026-12-01 | 决议：按包而不是按公告；闭包可随目标包动，父级装不进则不进日修；能落地的按最高 CVSS 再按运行路径排序；同时只入队 1 条 `auto`+`high`；失败不改 `main`，合入后靠 revert 回滚；邮件沿用 `qa_failed` / `waiting_ack` |
+| 2026-12-01 | 分拣落地为 `pick-vulnerability-upgrade.sh`：按锁文件中的当前版本合并；只收同主版本正式修补；父级 range 都要装得下；未分级 CVSS 靠后 |
