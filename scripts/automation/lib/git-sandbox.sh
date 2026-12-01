@@ -107,7 +107,22 @@ git_sandbox_commit_all() {
   echo "✅ 已提交到 $WORK_BRANCH"
 }
 
-# $1=DO_PUSH $2=提交说明文件 $3=可选 PR 标题（默认用提交头）$4=可选 draft（1=Draft 旁路）。
+# 已执行完的 Test plan 条目（每行「- [x] …」）附到提交说明后面，作为 PR 正文。
+# 不写回提交说明文件，避免 commit-msg 钩子把该节当成提交正文。
+git_sandbox_pr_body_with_plan() {
+  local msg_file="$1"
+  local plan_file="$2"
+  local body_file="${msg_file}.pr-body"
+  {
+    cat "$msg_file"
+    printf '\n## Test plan\n'
+    cat "$plan_file"
+  } > "$body_file"
+  echo "$body_file"
+}
+
+# $1=DO_PUSH $2=提交说明文件 $3=可选 PR 标题（默认用提交头）$4=可选 draft（1=Draft 旁路）
+# $5=可选 Test plan 文件。给出时 PR 正文才带已勾选的检查结果。
 # 合入基线优先 PR_BASE_BRANCH（日修复用拆条分支时应为 main），避免 --base 落到 commit SHA。
 # Draft 用于 risk=high：不进自动合、不占 Ready∧low 槽。
 git_sandbox_push_pr() {
@@ -115,7 +130,12 @@ git_sandbox_push_pr() {
   local msg_file="$2"
   local pr_title="${3:-}"
   local as_draft="${4:-0}"
+  local plan_file="${5:-}"
+  local body_file="$msg_file"
   local pr_base="${PR_BASE_BRANCH:-$BASE_BRANCH}"
+  if [ -n "$plan_file" ]; then
+    body_file="$(git_sandbox_pr_body_with_plan "$msg_file" "$plan_file")"
+  fi
   if [ "$do_push" = "1" ]; then
     git push -u origin "$WORK_BRANCH"
     echo "🚀 已推送分支 $WORK_BRANCH"
@@ -127,7 +147,7 @@ git_sandbox_push_pr() {
       echo "ℹ️ 该分支已有 PR，跳过创建。"
     else
       # shellcheck disable=SC2086
-      pr_url="$(gh pr create --base "$pr_base" --head "$WORK_BRANCH" --title "$pr_title" --body-file "$msg_file" $draft_flag)"
+      pr_url="$(gh pr create --base "$pr_base" --head "$WORK_BRANCH" --title "$pr_title" --body-file "$body_file" $draft_flag)"
       if [ "$as_draft" = "1" ]; then
         echo "📬 已创建 Draft PR（high 旁路，不自动合）: $pr_url"
       else
@@ -151,7 +171,7 @@ git_sandbox_push_split_fallback_pr() {
   local task_lc="${1:-}"
   local kind="${2:-fix}"
   local integration="${PR_BASE_BRANCH:-main}"
-  local cur ahead stamp name msg_file
+  local cur ahead stamp name msg_file plan_file
   cur="$(git rev-parse --abbrev-ref HEAD)"
   [ "$cur" != "$integration" ] && [ "$cur" != "HEAD" ] || return 1
   ahead="$(git rev-list --count "${integration}..HEAD" 2>/dev/null || echo 0)"
@@ -191,5 +211,7 @@ docs(backlog): 拆条已落盘，日修未完成（兜底 PR）
 【测试与兼容性 (Testing & Compatibility)】
 - 以 CI qa 为准；合入后由下次日修继续实现。
 EOF
-  git_sandbox_push_pr 1 "$msg_file" "docs(backlog): 拆条已落盘，日修未完成"
+  plan_file="$_GIT_SANDBOX_REPO_ROOT/logs/.split-fallback-test-plan"
+  printf '%s\n' '- [x] 本地日修未跑通，未把 qa-report.sh 记为通过；本 PR 能否合入以 CI 的 qa 为准' > "$plan_file"
+  git_sandbox_push_pr 1 "$msg_file" "docs(backlog): 拆条已落盘，日修未完成" 0 "$plan_file"
 }

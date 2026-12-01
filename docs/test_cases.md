@@ -1659,6 +1659,18 @@ C22 合入后 problems 关键字召回主路径改为 FTS（失败回退 LIKE）
 
 ---
 
+### 2.60 PR Test plan 必须已执行（`backend/src/tests/pr-test-plan.test.js` → `scripts/check-pr-test-plan.js`；`qa.yml` 在 pull_request 上调用）
+
+只检查 `## Test plan` 到下一个二级标题之间的勾选。其它小节里的 `- [ ]`（例如周扫待决）不算。空勾、没有该节、或节内没有任何条目，检查失败。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| UT-PR-PLAN-01 | 已勾选的条目通过 | 正文含 `## Test plan` 与一条 `- [x]` 说明。 | `checkTestPlan` 的 `ok === true`。 |
+| UT-PR-PLAN-02 | 空勾失败 | 同一节里同时有 `- [ ]` 与 `- [x]`。 | `ok === false`，错误含该空勾的文字。 |
+| UT-PR-PLAN-03 | 缺少小节或没有任何条目时失败 | 只有 Summary，或 Test plan 下没有勾选行。 | 错误分别指出缺少小节、没有任何条目。 |
+| UT-PR-PLAN-04 | 其它小节的空勾不计入 | `## 需要你拍板` 下有 `- [ ]`，Test plan 下只有 `- [x]`。 | `ok === true`。 |
+| UT-PR-PLAN-05 | qa.yml 在 pull_request 上调用本检查 | 只读 `.github/workflows/qa.yml`。 | 工作流含 `pull_request` 与 `check-pr-test-plan.js`。 |
+
 ## 3. 安全防护与集成测试用例 (Security & Integration)
 
 ### 3.1 AI 防护网关安全防御 (`backend/scripts/qa-verify.js`)

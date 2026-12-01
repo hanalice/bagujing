@@ -283,4 +283,10 @@ git_sandbox_commit_all "$MSG_FILE"
 if [ "$DO_PUSH" = "1" ]; then
   RUN_PR=true
 fi
-git_sandbox_push_pr "$DO_PUSH" "$MSG_FILE" "$TITLE"
+PLAN_FILE="$LOG_DIR/.weekly-scan-test-plan"
+scan_names="$(git diff --name-only "${PR_BASE_BRANCH:-main}...HEAD")"
+if [ "$scan_names" != "docs/backlog.md" ]; then
+  die "周扫提交含队列以外的文件，拒绝开 PR：${scan_names:-（空）}"
+fi
+printf '%s\n' '- [x] 相对 main 的提交只改了 docs/backlog.md' > "$PLAN_FILE"
+git_sandbox_push_pr "$DO_PUSH" "$MSG_FILE" "$TITLE" 0 "$PLAN_FILE"

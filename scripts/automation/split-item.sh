@@ -319,7 +319,9 @@ docs(backlog): [$ID] 拆条双评未通过，记入待决
 EOF
     git_sandbox_confirm "$ASSUME_YES" || die "已取消"
     git_sandbox_commit_all "$MSG_FILE"
-    git_sandbox_push_pr "$DO_PUSH" "$MSG_FILE" "docs(backlog): [$ID] 拆条双评未通过"
+    PLAN_FILE="$LOG_DIR/.split-test-plan"
+    printf '%s\n' "- [x] 双评未达 2/2，未新增 auto；待决已写入 docs/backlog.md" > "$PLAN_FILE"
+    git_sandbox_push_pr "$DO_PUSH" "$MSG_FILE" "docs(backlog): [$ID] 拆条双评未通过" 0 "$PLAN_FILE"
     RUN_PR_OPENED="true"
   else
     git checkout -- docs/backlog.md 2>/dev/null || cp "$LOG_DIR/.split-${ID}-backlog.before.md" "$BACKLOG_PATH"
@@ -364,7 +366,9 @@ git_sandbox_confirm "$ASSUME_YES" || die "已取消"
 git_sandbox_commit_all "$MSG_FILE"
 RUN_QA_PASSED="true"
 if [ "$DO_PUSH" = "1" ]; then
-  git_sandbox_push_pr "$DO_PUSH" "$MSG_FILE" "docs(backlog): [$ID] 双评通过拆成 auto 子项"
+  PLAN_FILE="$LOG_DIR/.split-test-plan"
+  printf '%s\n' "- [x] 推送前已确认父项 $ID 为 split，且每条 auto+todo 都有契约三行" > "$PLAN_FILE"
+  git_sandbox_push_pr "$DO_PUSH" "$MSG_FILE" "docs(backlog): [$ID] 双评通过拆成 auto 子项" 0 "$PLAN_FILE"
   RUN_PR_OPENED="true"
 else
   echo "ℹ️ 拆条已 commit 在 $WORK_BRANCH，未开 PR（供同次日修复用同一条 auto-* 分支）。"

@@ -258,6 +258,7 @@ flowchart TD
 | 邮件 | `scripts/automation/lib/notify-email.sh` |
 | 裁决单测 | `backend/src/tests/split-review.test.js`（`UT-SPLIT-*`） |
 | 流程单测 | `backend/src/tests/process-decide.test.js`（`UT-PROCESS-*`） |
+| PR Test plan | `scripts/check-pr-test-plan.js`（`qa.yml` 在 pull_request 上拒绝空勾） |
 
 ---
 
@@ -270,3 +271,4 @@ flowchart TD
 | 2026-11-26 | 事故：并发日修 PR 的人工合并把 S22 写回 todo，次日又开 PR #103。队列表改为 done 胜出 + 完成记录收回；多于一条日修 PR 不自动合并 |
 | 2026-11-30 | §3.6 裁判分工与 risk 棘轮（方案 B：旁路 high 不堵飞轮）；缺口表补 E151/棘轮；邮件增加 `waiting_ack` |
 | 2026-11-30 | §3.5.1 覆盖率：多指标同报、硬门槛仅 Lines；Branch 40%→50% 棘轮暂不做 |
+| 2026-12-01 | PR 正文的 Test plan 由 `qa.yml` 检查：空勾失败。日修、周扫、拆条、月报只在检查跑完后写 `- [x]` |
