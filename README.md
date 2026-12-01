@@ -75,6 +75,7 @@ PM2_SERVE_PATH=./frontend/dist PM2_SERVE_PORT=8080 PM2_SERVE_SPA=true \
 | [security-ai-guard.md](docs/security-ai-guard.md) | 签名、防重放、限流、配额、审计 |
 | [vulnerability-report.md](docs/vulnerability-report.md) | 依赖漏洞月报（不阻断合并） |
 | [dependency-vulnerability-scanning.md](docs/dependency-vulnerability-scanning.md) | 月扫到修复 PR 的步骤 |
+| [dependency-upgrade-strategy.md](docs/dependency-upgrade-strategy.md) | 月报合入后如何挑包并进入日修 |
 | [deployment-and-operations.md](docs/deployment-and-operations.md) | AWS、Nginx、PM2、环境变量 |
 | [deploy-aliyun-ecs.md](docs/deploy-aliyun-ecs.md) | 阿里云 ECS 一键发布 |
 | [why-custom-static-server.md](docs/why-custom-static-server.md) | 自研静态服务器的 ADR |
