@@ -10,7 +10,7 @@ import Redis from 'ioredis';
 import { SystemMessage, HumanMessage, AIMessage } from "@langchain/core/messages";
 import { buildPromptMessages, promptBudget, PROMPT_BUDGET_ERROR_RESERVED } from './prompt-budget.js';
 import { normalizeChatHistory, CHAT_HISTORY_WINDOW } from './chat-history.js';
-import { scoreRagSnippets } from './rag-rank.js';
+import { scoreRagSnippets, rerankRagSnippets, RAG_TOP_K } from './rag-rank.js';
 import {
   rebuildProblemsFts,
   searchProblemsFts,
@@ -612,9 +612,8 @@ const normalizeQueryArray = (query, keys) => {
 // C21/C22：关键字召回候选上限（打分后再截断到 maxSnippets），避免 SQL LIMIT 盲截断高分条。
 const RAG_RECALL_LIMIT = 32;
 
-// 构建 chat/generate 的轻量 RAG snippets：主键注入 + FTS（失败回退 LIKE）→ 规则打分 → topK；指定 problemId 置顶。
+// 构建 chat/generate 的轻量 RAG snippets：主键注入 + FTS（失败回退 LIKE）→ 本地规则 rerank → topK；指定 problemId 置顶。
 const buildRagContext = async ({ message, categoryId, problemId }) => {
-  const maxSnippets = 6;
   const snippets = [];
   const pool = await getSqlitePool();
   const q = String(message || '').trim();
@@ -702,16 +701,11 @@ const buildRagContext = async ({ message, categoryId, problemId }) => {
       }
     }
 
-    const ranked = scoreRagSnippets(snippets, { query: q, categoryId, problemId });
-    // SSE/prompt 不暴露内部 score 字段。
-    return ranked.slice(0, maxSnippets).map((item) => {
-      const copy = { ...item };
-      delete copy.score;
-      return copy;
-    });
+    // S26：统一汇总后本地规则 rerank + 写死 topK；SSE/prompt 不暴露 score。
+    return rerankRagSnippets(snippets, { query: q, categoryId, problemId });
   }
 
-  return snippets.slice(0, maxSnippets);
+  return snippets.slice(0, RAG_TOP_K);
 };
 
 app.post('/api/problems/:id/answer/generate', authenticateToken, requirePermission('study'), aiGuard.middleware, asyncHandler(async (req, res) => {
@@ -1160,6 +1154,8 @@ export {
   promptBudget,
   buildRagContext,
   scoreRagSnippets,
+  rerankRagSnippets,
+  RAG_TOP_K,
   rebuildProblemsFts,
   PROBLEMS_FTS_TABLE,
   normalizeChatHistory,
