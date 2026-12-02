@@ -91,11 +91,12 @@ if [[ ! -f "${DB_FILE}" ]]; then
     echo "==> 检测到首次部署且存在 seed，正在导入初始题库至 ${DB_FILE}"
     (
       cd "${RELEASE_DIR}/backend"
-      node scripts/import-ndjson-to-sqlite.js --db "${DB_FILE}" --only categories --categories "${CATEGORIES}"
-      node scripts/import-ndjson-to-sqlite.js --db "${DB_FILE}" --only problems --problems "${PROBLEMS}"
+      # 同一次进程内导入。库文件在首次写入后即存在，不能拆成多次调用，否则后续调用会因「已有库」跳过。
+      args=(--db "${DB_FILE}" --categories "${CATEGORIES}" --problems "${PROBLEMS}")
       if [[ -f "${DETAILS}" ]]; then
-        node scripts/import-ndjson-to-sqlite.js --db "${DB_FILE}" --only details --details "${DETAILS}"
+        args+=(--details "${DETAILS}")
       fi
+      node scripts/import-ndjson-to-sqlite.js "${args[@]}"
     )
   else
     echo "警告：未发现生产数据库 ${DB_FILE}，服务仍会启动但题库为空。请手动上传 SQLite 库至 ${DB_FILE} 后重启 PM2。"

@@ -10,16 +10,25 @@
  * 3. 自动初始化数据库表结构 (Schema)，支持全量导入或按需单独导入（如仅导入分类或题目详情）。
  *
  * 【使用方式】
- * - npm run import-data                 # 全量导入
- * - npm run import-data:categories      # 仅导入分类
- * - npm run import-data:problems        # 仅导入题目列表
- * - npm run import-data:details         # 仅导入题目深度解析详情
- * - node scripts/import-ndjson-to-sqlite.js --batch 1000 --limit 5000  # 自定义批次与上限
+ * - npm run import-data                 # 仅当目标库不存在时，用 NDJSON 建库
+ * - npm run import-data:init             # 明确重建：用原始 NDJSON 覆盖已有条目
+ * - npm run import-data:categories       # 同上，仅分类；已有库且未加 --init 时跳过
+ * - node scripts/import-ndjson-to-sqlite.js --init --batch 1000 --limit 5000
  */
+
+/**
+ * 已有库保留现有行。只有库文件不存在，或调用方明确传入 init，才用原始 NDJSON 写入。
+ * @param {boolean} dbFileExists
+ * @param {boolean} initRequested
+ * @returns {boolean}
+ */
+export function shouldSeedDatabase(dbFileExists, initRequested) {
+  return Boolean(initRequested) || !dbFileExists;
+}
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { createNdjsonLineReader } from '../src/util/read-ndjson.js';
 import { createSqlitePool } from '../src/db/sqlite-pool.js';
@@ -213,6 +222,11 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
 
   const dbFile = args.get('db') || path.join(__dirname, '../db/bagujing.dev.sqlite3');
+  const initRequested = args.has('init');
+  if (!shouldSeedDatabase(fs.existsSync(dbFile), initRequested)) {
+    console.log(`已有数据库 ${dbFile}，跳过 NDJSON 导入。要使用原始条目重建请加 --init。`);
+    return;
+  }
   const only = (args.get('only') || 'all').toLowerCase();
   const limit = args.get('limit') ? Number(args.get('limit')) : 0;
   const batchSize = Math.max(1, Number(args.get('batch')) || 500);
@@ -249,12 +263,20 @@ async function main() {
     }
 
     if (only === 'all' || only === 'details') {
-      const n = await importProblemDetails({ pool, filePath: detailsPath, limit: limit || 0, batchSize });
-      console.log(`[details] done: ${n}`);
+      if (!fs.existsSync(detailsPath)) {
+        console.log(`[details] 跳过，文件不存在: ${detailsPath}`);
+      } else {
+        const n = await importProblemDetails({ pool, filePath: detailsPath, limit: limit || 0, batchSize });
+        console.log(`[details] done: ${n}`);
+      }
     }
   } finally {
     await pool.closeAll();
   }
 }
 
-await main();
+const invokedDirectly = process.argv[1]
+  && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (invokedDirectly) {
+  await main();
+}

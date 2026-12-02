@@ -11,6 +11,7 @@
     "test:watch": "node --test --watch \"src/tests/**/*.test.js\"",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=src/** --test-coverage-exclude=src/tests/** \"src/tests/**/*.test.js\"",
     "import-data": "node scripts/import-ndjson-to-sqlite.js",
+    "import-data:init": "node scripts/import-ndjson-to-sqlite.js --init",
     "import-data:categories": "node scripts/import-ndjson-to-sqlite.js --only categories",
     "import-data:problems": "node scripts/import-ndjson-to-sqlite.js --only problems",
     "import-data:details": "node scripts/import-ndjson-to-sqlite.js --only details",

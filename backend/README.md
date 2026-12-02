@@ -65,7 +65,7 @@ cd backend
 npm install
 ```
 
-> **注意**：`npm install` 执行完成后会自动触发 `postinstall` 脚本，将 `data/*.ndjson` 中的初始题库数据导入到本地 SQLite 数据库中。
+> **注意**：`npm install` 的 `postinstall` 只在 `db/bagujing.dev.sqlite3` 还不存在时导入 `data/*.ndjson`。库已存在则保留现有条目。要用原始 NDJSON 重建，执行 `npm run import-data:init`。
 
 ### 2. 配置环境变量
 
@@ -101,7 +101,8 @@ npm run serve:express
 | `npm run serve:express` | 启动 Express 后端 API 服务（监听 3000 端口） |
 | `npm start` | 等同于 `npm run serve:express` |
 | `npm test` | 运行后端 LLM 配置与单元测试套件 |
-| `npm run import-data` | 将 `data/*.ndjson` 全量题库导入本地 SQLite 数据库 |
+| `npm run import-data` | 目标库不存在时，用 `data/*.ndjson` 建库；已有库则跳过 |
+| `npm run import-data:init` | 用原始 NDJSON 覆盖重建本地 SQLite |
 | `npm run lint` | 运行 ESLint 静态代码风格检查 |
 | `node scripts/qa-verify.js` | 运行 AI 安全防护网关自动化端到端测试 |
 | `node scripts/verify-db.js` | 检查本地 SQLite 题库与详情数据条数完整性 |
