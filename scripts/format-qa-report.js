@@ -291,11 +291,15 @@ function extractLineCoveragePct(rawOutput) {
   return extractCoverageMetrics(rawOutput).linePct;
 }
 
+/** E15：历史 Lines 覆盖率门槛（百分比）；严格小于该值才拦截，恰好等于放行 */
+const COVERAGE_LINES_MIN = 60;
+
 /**
  * 解析覆盖率采集结果。
  * 契约（E14 / UT-QA-COV-10 选 A）：命令非 0 → FAIL；exit 0 但无法解析 **Lines** → FAIL；
- * 其它指标（Branch/Stmts/Funcs）尽量写入报告，缺省不导致失败；
- * 比例高低（含 0%、&lt;60%、≥80%）一律 PASS，不进入比例阈值裁决（含 Branch）。
+ * E15：解析到的 **Lines** 严格小于 COVERAGE_LINES_MIN → FAIL（reason=below_threshold）；
+ * 其它指标（Branch/Stmts/Funcs）尽量写入报告，缺省不导致失败，且绝不参与阈值裁决。
+ * PR 新增行 ≥80%（E16）不在本脚本裁决。
  * @param {string} rawOutput
  * @param {number} exitCode
  * @param {number|null|undefined} preParsedPct 可选：results.json 直接注入的行覆盖率百分比
@@ -343,35 +347,40 @@ function parseCoverageCollection(rawOutput, exitCode, preParsedPct) {
     };
   }
 
+  // E15：只比较 Lines 与历史门槛，其它指标不参与
+  const belowThreshold = linePct < COVERAGE_LINES_MIN;
   return {
-    status: 'PASS',
+    status: belowThreshold ? 'FAIL' : 'PASS',
     linePct,
     branchPct: parsed.branchPct,
     stmtsPct: parsed.stmtsPct,
     funcsPct: parsed.funcsPct,
     display: `${linePct}%`,
-    reason: 'ok',
+    reason: belowThreshold ? 'below_threshold' : 'ok',
     total: 1,
-    pass: 1,
-    fail: 0,
+    pass: belowThreshold ? 0 : 1,
+    fail: belowThreshold ? 1 : 0,
     duration: '-',
   };
 }
 
 /**
- * 渲染覆盖率采集失败说明（区分「采集失败」与「比例过低」）。
+ * 渲染覆盖率采集失败说明（区分「采集失败」「无法解析」与「Lines 低于历史门槛」）。
  * @param {string} label
  * @param {string} rawOutput
  * @param {{ status: string, display: string, reason: string }} stats
  */
 function extractCoverageFailures(label, rawOutput, stats) {
+  const extras = [
+    `Branch ${formatCoveragePctCell(stats.branchPct)}`,
+    `Stmts ${formatCoveragePctCell(stats.stmtsPct)}`,
+    `Funcs ${formatCoveragePctCell(stats.funcsPct)}`,
+  ].join(' / ');
   if (stats.status === 'PASS') {
-    const extras = [
-      `Branch ${formatCoveragePctCell(stats.branchPct)}`,
-      `Stmts ${formatCoveragePctCell(stats.stmtsPct)}`,
-      `Funcs ${formatCoveragePctCell(stats.funcsPct)}`,
-    ].join(' / ');
-    return `> ✅ **${label}行覆盖率采集成功**：Lines ${stats.display}（${extras}；比例不参与门禁裁决，硬指标仅 Lines）。`;
+    return `> ✅ **${label}行覆盖率达标**：Lines ${stats.display}（阈值 ${COVERAGE_LINES_MIN}%；${extras} 仅展示，不参与门禁裁决）。`;
+  }
+  if (stats.reason === 'below_threshold') {
+    return `> ❌ **${label}行覆盖率低于 ${COVERAGE_LINES_MIN}%**：Lines ${stats.display}（阈值 ${COVERAGE_LINES_MIN}%，E15 历史门槛；${extras} 仅展示，不参与裁决）。`;
   }
   const clean = stripAnsi(rawOutput || '').trim();
   const hint =
@@ -440,7 +449,7 @@ function renderMarkdownReport(data) {
 | **后端 (backend)** | ${backendCoverageStats.display} | ${formatCoveragePctCell(backendCoverageStats.branchPct)} | ${formatCoveragePctCell(backendCoverageStats.stmtsPct)} | ${formatCoveragePctCell(backendCoverageStats.funcsPct)} | ${renderStatusCell(backendCoverageStats.status)} |
 | **前端 (frontend)** | ${frontendCoverageStats.display} | ${formatCoveragePctCell(frontendCoverageStats.branchPct)} | ${formatCoveragePctCell(frontendCoverageStats.stmtsPct)} | ${formatCoveragePctCell(frontendCoverageStats.funcsPct)} | ${renderStatusCell(frontendCoverageStats.status)} |
 
-> 说明：同一次 \`test:coverage\` 写出多指标；**硬裁决 / 可解析门槛只认 Lines**（E15/E16）。Branch/Stmts/Funcs 仅展示，缺省写 \`—\`，比例高低与 Branch 均不拦截。采集命令失败或无法解析 Lines 时判定为 FAIL。Branch 棘轮（先报告 → 软 40% → 硬 50%）另项，**暂不做**。
+> 说明：同一次 \`test:coverage\` 写出多指标；**硬裁决只认 Lines**：前后端历史 Lines 各须 ≥ ${COVERAGE_LINES_MIN}%（E15），严格小于即判 FAIL，恰好等于放行。Branch/Stmts/Funcs 仅展示，缺省写 \`—\`，不参与裁决。采集命令失败或无法解析 Lines 时同样判定为 FAIL。PR 新增行门槛属 E16，Branch 棘轮（先报告 → 软 40% → 硬 50%）另项，**暂不做**。
 
 ---
 
@@ -469,8 +478,8 @@ ${frontendCoverageFailuresText}
 - [${backendLintStats.status === 'PASS' ? 'x' : ' '}] **后端 lint 通过**：ESLint error 为 0（warning 不拦截门禁）。
 - [${frontendStats.status === 'PASS' ? 'x' : ' '}] **前端单测与 E2E 通过**：主路径鉴权与助教流式渲染自动化覆盖。
 - [${dbStats.status === 'PASS' ? 'x' : ' '}] **数据库完整性校验${dbStats.status === 'SKIP' ? '（CI 已跳过本机 sqlite）' : '通过'}**：AI Clients 与 AI Audit Logs 表结构与数据可读。
-- [${backendCoverageStats.status === 'PASS' ? 'x' : ' '}] **后端行覆盖率已采集**：${backendCoverageStats.display}（比例不拦截）。
-- [${frontendCoverageStats.status === 'PASS' ? 'x' : ' '}] **前端行覆盖率已采集**：${frontendCoverageStats.display}（比例不拦截）。
+- [${backendCoverageStats.status === 'PASS' ? 'x' : ' '}] **后端行覆盖率达标**：${backendCoverageStats.display}（Lines 须 ≥ ${COVERAGE_LINES_MIN}%）。
+- [${frontendCoverageStats.status === 'PASS' ? 'x' : ' '}] **前端行覆盖率达标**：${frontendCoverageStats.display}（Lines 须 ≥ ${COVERAGE_LINES_MIN}%）。
 - [${allPassed ? 'x' : ' '}] **最终交付裁决**：${goDecision}
 `;
 }
@@ -504,7 +513,7 @@ function main() {
   const frontendStats = parseFrontendOutput(rawData.frontendOutput || '', rawData.frontendCode);
   const dbStats = parseDbVerifyOutput(rawData.dbOutput || '', rawData.dbCode);
 
-  // E14：覆盖率采集；比例高低不拦截，仅命令失败 / 无法解析百分比阻断。
+  // E14/E15：覆盖率采集；命令失败 / 无法解析 Lines / Lines 低于历史门槛阻断。
   // 旧 payload（如 lint 门禁单测）未带覆盖率字段时记 SKIP，不阻断。
   const hasBackendCoveragePayload =
     typeof rawData.backendCoverageCode === 'number' ||
@@ -558,7 +567,7 @@ function main() {
     frontendCoverageStats,
   );
 
-  // 覆盖率套件仅在「采集失败」时 FAIL；绝不因比例数值标 FAIL
+  // 覆盖率套件在「采集失败 / 无法解析 Lines / Lines < 历史门槛」时 FAIL；Branch/Stmts/Funcs 不参与
   const allStats = [
     backendStats,
     backendLintStats,

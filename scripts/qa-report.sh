@@ -107,7 +107,7 @@ else
   fi
 fi
 
-# 5. 采集后端行覆盖率（E14：比例高低不拦截；命令非 0 才失败）
+# 5. 采集后端行覆盖率（E14 采集；E15：历史 Lines 门槛由 format-qa-report.js 统一裁决）
 echo -n "📈 [5/6] 正在采集后端行覆盖率 (backend npm run test:coverage)... "
 BE_COV_OUT_FILE="$TEMP_DIR/be_cov_out.txt"
 set +e
