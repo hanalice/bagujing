@@ -181,8 +181,8 @@ describe('2.40 qa-report 采集前后端行覆盖率（E14）', () => {
   it('UT-QA-COV-05: 报告写入后端与前端两个可解析的行覆盖率百分比', () => {
     const result = runFormatQaReport(
       basePassingPayload({
-        backendLineCoveragePct: 42.5,
-        frontendLineCoveragePct: 37,
+        backendLineCoveragePct: 72.5,
+        frontendLineCoveragePct: 61,
         backendCoverageOutput: '',
         frontendCoverageOutput: '',
       }),
@@ -191,8 +191,8 @@ describe('2.40 qa-report 采集前后端行覆盖率（E14）', () => {
     assert.equal(result.status, 0, `期望退出 0，实际 ${result.status}\n${result.combined}`);
 
     assert.match(result.report, /行覆盖率|line|Lines/i, '报告须体现行覆盖率口径');
-    assert.match(result.report, /后端[\s\S]{0,120}42\.5%/u, '须含可区分的后端百分比');
-    assert.match(result.report, /前端[\s\S]{0,120}37%/u, '须含可区分的前端百分比');
+    assert.match(result.report, /后端[\s\S]{0,120}72\.5%/u, '须含可区分的后端百分比');
+    assert.match(result.report, /前端[\s\S]{0,120}61%/u, '须含可区分的前端百分比');
   });
 
   it('UT-QA-COV-17: 报告同表写出 Branch/Stmts/Funcs，硬裁决仍只认 Lines', () => {
@@ -226,23 +226,29 @@ describe('2.40 qa-report 采集前后端行覆盖率（E14）', () => {
     );
   });
 
-  it('UT-QA-COV-06: 行覆盖率低于 60% 时门禁仍为 0（不做 E15）', () => {
+  it('UT-QA-COV-06: Lines ≥60% 时 Branch/Stmts/Funcs 再低也不单独拦截', () => {
     const result = runFormatQaReport(
       basePassingPayload({
-        backendLineCoveragePct: 12.3,
-        frontendLineCoveragePct: 5,
-        backendCoverageOutput: '',
-        frontendCoverageOutput: '',
+        backendCoverageOutput:
+          '# start of coverage report\n# all files                   |  62.00 |     5.00 |    8.00 | \n# end of coverage report\n',
+        frontendCoverageOutput:
+          'Statements   : 20% ( 1/5 )\nBranches     : 3% ( 1/30 )\nFunctions    : 4% ( 1/25 )\nLines        : 60% ( 3/5 )\n',
       }),
       { QA_GATE: '' },
     );
-    assert.equal(result.status, 0, `低比例不得拦截，实际 ${result.status}`);
+    assert.equal(result.status, 0, `Lines 达标时低 Branch 不得拦截，实际 ${result.status}\n${result.combined}`);
 
-    assert.match(result.report, /12\.3%/, '报告须写出后端低百分比');
-    assert.match(result.report, /5%/, '报告须写出前端低百分比');
-    // 覆盖率采集行应为 PASS，不得因比例 FAIL
+    // 覆盖率采集行应为 PASS，不得因非 Lines 指标 FAIL
     assert.match(result.report, /\*\*后端覆盖率采集\*\*.*✅ PASS/s);
     assert.match(result.report, /\*\*前端覆盖率采集\*\*.*✅ PASS/s);
+    // §1.1 仍写出两端 Lines 与低 Branch/Stmts/Funcs
+    assert.match(result.report, /后端[\s\S]{0,200}62%/u, '后端 Lines');
+    assert.match(result.report, /后端[\s\S]{0,200}5%/u, '后端 Branch');
+    assert.match(result.report, /后端[\s\S]{0,200}8%/u, '后端 Funcs');
+    assert.match(result.report, /前端[\s\S]{0,200}60%/u, '前端 Lines');
+    assert.match(result.report, /前端[\s\S]{0,200}3%/u, '前端 Branch');
+    assert.match(result.report, /前端[\s\S]{0,200}20%/u, '前端 Stmts');
+    assert.match(result.report, /前端[\s\S]{0,200}4%/u, '前端 Funcs');
   });
 
   it('UT-QA-COV-07: 行覆盖率高于门槛时门禁仍只由既有套件裁决', () => {
@@ -312,26 +318,22 @@ describe('2.40 qa-report 采集前后端行覆盖率（E14）', () => {
     assert.equal(/伪造|按比例拦截/.test(result.report), false);
   });
 
-  it('UT-QA-COV-11: 不做：不因比例拦截（E15/E16 分界）', () => {
+  it('UT-QA-COV-11: 比例裁决只限 Lines 历史 60%，不含 diff 80% / 非 Lines 指标', () => {
     const formatSrc = fs.readFileSync(FORMAT_QA_REPORT_JS, 'utf8');
+    const shSrc = stripHashComments(fs.readFileSync(QA_REPORT_SH, 'utf8'));
 
-    // 不得存在「历史行覆盖率 < 60 → 非 0」或「新增 < 80 → 非 0」的必经裁决
+    // 唯一的阈值比较：linePct 与常量 COVERAGE_LINES_MIN（值 60）
+    assert.match(formatSrc, /const COVERAGE_LINES_MIN = 60;/, '阈值常量须为 60');
+    assert.match(formatSrc, /linePct\s*<\s*COVERAGE_LINES_MIN/, '须存在 Lines 与阈值的比较');
+    // 非 Lines 指标不得参与任何比较
     assert.equal(
-      /(?:linePct|LineCoveragePct)\s*[<>=]=?\s*(?:60|80)/.test(formatSrc),
+      /(?:branchPct|stmtsPct|funcsPct)\s*[<>]=?\s*[\w.]/.test(formatSrc),
       false,
-      'format-qa-report.js 不得按 60%/80% 比例比较后裁决',
+      'branchPct/stmtsPct/funcsPct 不得做阈值比较',
     );
-    // 低比例回归（与 UT-QA-COV-06 合取）
-    const low = runFormatQaReport(
-      basePassingPayload({
-        backendLineCoveragePct: 1,
-        frontendLineCoveragePct: 2,
-        backendCoverageOutput: '',
-        frontendCoverageOutput: '',
-      }),
-      { QA_GATE: '' },
-    );
-    assert.equal(low.status, 0, 'E14 不做比例拦截');
+    // 不得存在 diff 新增行 80% 的裁决（E16）
+    assert.equal(/[<>]=?\s*80\b/.test(formatSrc), false, '不得含 80% 比较');
+    assert.equal(/[<>]=?\s*60\b/.test(shSrc), false, 'qa-report.sh 不得另设 60 阈值比较');
   });
 
   it('UT-QA-COV-12: 不做：不把 E2E 算进行覆盖率', () => {
@@ -363,15 +365,22 @@ describe('2.40 qa-report 采集前后端行覆盖率（E14）', () => {
     assert.match(vitestSrc, /include\s*:\s*\[[^\]]*src\/\*\*/);
   });
 
-  it('UT-QA-COV-14: residual：不提前实现 E15/E16 的 auto 阈值门禁', () => {
-    const formatSrc = fs.readFileSync(FORMAT_QA_REPORT_JS, 'utf8');
-    // 不读取队列表改 auto；不以未加 60%/80% 阈值为 FAIL
-    assert.equal(/docs\/backlog\.md/.test(formatSrc), false, '不得读 backlog 改分级');
-    // 不得存在「linePct 与 60/80 比较」的必经裁决（文案提及 E15/E16 允许）
+  it('UT-QA-COV-14: 采集用例不读队列状态、不实现 PR diff 80% 门槛', () => {
+    const qaYml = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'qa.yml'), 'utf8');
+    const sources = {
+      'format-qa-report.js': fs.readFileSync(FORMAT_QA_REPORT_JS, 'utf8'),
+      'qa-report.sh': fs.readFileSync(QA_REPORT_SH, 'utf8'),
+      'qa.yml': qaYml,
+    };
+    for (const [name, src] of Object.entries(sources)) {
+      assert.equal(/docs\/backlog\.md/.test(src), false, `${name} 不得读取队列状态`);
+      assert.equal(/git\s+diff/.test(src), false, `${name} 不得计算 PR diff 覆盖率`);
+    }
+    // 历史 60% 之外不得有 80% 比较（PR 新增行门槛属 E16）
     assert.equal(
-      /(?:linePct|LineCoveragePct)\s*[<>=]=?\s*(?:60|80)/.test(formatSrc),
+      /[<>]=?\s*80\b/.test(sources['format-qa-report.js']),
       false,
-      '不得对行覆盖率数值做 60/80 阈值比较',
+      '不得含 80% 阈值比较',
     );
   });
 

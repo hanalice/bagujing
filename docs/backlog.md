@@ -115,7 +115,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | E12 | feat | gate | auto | done |  |  | PR 使用与 E11 同一套提交说明校验 |
 | E13 | feat | gate | auto | done |  |  | pre-commit 拦截暂存区硬编码口令、密钥、私钥与连接串 |
 | E14 | feat | gate | auto | done |  |  | qa-report 采集覆盖率写报告（多指标展示；硬口径 Lines；不因比例失败） |
-| E15 | feat | gate | auto | todo | 10 | high | 历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151） |
+| E15 | feat | gate | auto | waiting_ack | 10 | high | 历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151） |
 | E151 | feat | gate | auto | done | 5 | low | 补前端单测把行覆盖率抬到 ≥60%，为 E15 开闸铺路（只加测、不改门禁脚本） |
 | E16 | feat | gate | auto | todo | 20 | high | PR 新增可执行行行覆盖率低于 80% 则 CI 失败（不补已有代码存量） |
 | E152 | feat | gate | auto | todo | 30 | high | 只加单测，把前后端历史 Lines 各补到 ≥80%（不改 E15/E16 门禁） |
@@ -635,3 +635,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-01 | 人将 E16 改为 auto+high：PR 新增可执行行行覆盖率低于 80% 则 CI 失败；不补已有代码存量 |
 | 2026-12-01 | 登记 auto E152（优先级 30，risk=high）：只加单测，把前后端历史 Lines 各补到 ≥80%；不改 E15/E16 门禁 |
 | 2026-12-01 | 分拣漏洞月报 b2319bfbfc4bbc21ca6b573a629484f8c357bada：入队 V1 proxy-addr 2.0.7→2.0.8（backend/package-lock.json） |
+| 2026-12-02 | E15 旁路待手合：历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151）（risk=high Draft） |
