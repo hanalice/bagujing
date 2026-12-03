@@ -9,7 +9,7 @@
     "lint": "eslint --ext .js src",
     "test": "node --test \"src/tests/**/*.test.js\"",
     "test:watch": "node --test --watch \"src/tests/**/*.test.js\"",
-    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=src/** --test-coverage-exclude=src/tests/** \"src/tests/**/*.test.js\"",
+    "test:coverage": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include=src/** --test-coverage-exclude=src/tests/** --test-reporter=tap --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \"src/tests/**/*.test.js\"",
     "import-data": "node scripts/import-ndjson-to-sqlite.js",
     "import-data:init": "node scripts/import-ndjson-to-sqlite.js --init",
     "import-data:categories": "node scripts/import-ndjson-to-sqlite.js --only categories",

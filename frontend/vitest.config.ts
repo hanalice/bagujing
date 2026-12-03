@@ -22,7 +22,8 @@ export default defineConfig({
         '**/e2e/**',
         '**/*.{test,spec}.{ts,js}',
       ],
-      reporter: ['text', 'text-summary'],
+      // E16：lcov 供 PR 新增行覆盖率门禁（scripts/check-diff-coverage.js）读取
+      reporter: ['text', 'text-summary', 'lcov'],
     },
   },
   resolve: {
