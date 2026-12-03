@@ -60,6 +60,14 @@ jobs:
       - name: 运行全栈质量门禁
         run: ./scripts/qa-report.sh
 
+      # E16：lcov 由上一步的 test:coverage 产出；只在 PR 上裁决本次新增可执行行的覆盖率
+      - name: 校验 PR 新增行覆盖率
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/check-diff-coverage.js --backend-lcov backend/coverage/lcov.info --frontend-lcov frontend/coverage/lcov.info
+
       - name: 写入 Job Summary
         if: always()
         run: |
