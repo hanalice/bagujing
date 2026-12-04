@@ -118,7 +118,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | E15 | feat | gate | auto | waiting_ack | 10 | high | 历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151） |
 | E151 | feat | gate | auto | done | 5 | low | 补前端单测把行覆盖率抬到 ≥60%，为 E15 开闸铺路（只加测、不改门禁脚本） |
 | E16 | feat | gate | auto | waiting_ack | 20 | high | PR 新增可执行行行覆盖率低于 80% 则 CI 失败（不补已有代码存量） |
-| E152 | feat | gate | auto | todo | 30 | high | 只加单测，把前后端历史 Lines 各补到 ≥80%（不改 E15/E16 门禁） |
+| E152 | feat | gate | auto | waiting_ack | 30 | high | 只加单测，把前后端历史 Lines 各补到 ≥80%（不改 E15/E16 门禁） |
 | E17 | feat | gate | auto | done |  |  | 部署文档 §3 环境变量名与代码及 .env.example 不一致则单测失败 |
 | S12 | fix | scan | auto | done |  |  | 无 Redis 时 middleware 内存 nonce 按 TTL 过期淘汰 |
 | S13 | feat | scan | auto | done |  |  | 有 Redis 时日配额预扣/回补走 Redis，否则内存 Map |
@@ -637,3 +637,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-01 | 分拣漏洞月报 b2319bfbfc4bbc21ca6b573a629484f8c357bada：入队 V1 proxy-addr 2.0.7→2.0.8（backend/package-lock.json） |
 | 2026-12-02 | E15 旁路待手合：历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151）（risk=high Draft） |
 | 2026-12-03 | E16 旁路待手合：PR 新增可执行行行覆盖率低于 80% 则 CI 失败（不补已有代码存量）（risk=high Draft） |
+| 2026-12-04 | E152 旁路待手合：只加单测，把前后端历史 Lines 各补到 ≥80%（不改 E15/E16 门禁）（risk=high Draft） |
