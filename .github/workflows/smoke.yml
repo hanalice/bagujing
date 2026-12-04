@@ -1,0 +1,58 @@
+# 真实全栈冒烟（E18）：构建 dist → 临时 SQLite → 真实后端 → LLM 桩 → Playwright（不 mock 业务接口）。
+# 职责与边界：
+#   1. 不参与 push / pull_request / 定时任务；默认质量门禁（qa.yml、pre-commit、qa-report.sh）保持不变；
+#   2. 手动触发（workflow_dispatch），或被 deploy.yml 通过 workflow_call 在发布前复用；
+#   3. 失败时上传 Playwright 的 trace / 截图产物（frontend/test-results）。
+
+name: Real Stack Smoke
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: 真实全栈冒烟
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      # 与 qa.yml 一致：跳过 backend postinstall，再编译 sqlite3 原生模块
+      - name: 安装后端依赖
+        working-directory: backend
+        run: |
+          npm ci --ignore-scripts
+          npm rebuild sqlite3
+
+      - name: 安装前端依赖与 Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: 运行真实全栈冒烟
+        run: node scripts/smoke/run-real-smoke.mjs
+
+      - name: 上传失败现场（trace / 截图）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-results
+          path: frontend/test-results
+          if-no-files-found: ignore
+          retention-days: 14

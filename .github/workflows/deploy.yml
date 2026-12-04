@@ -23,8 +23,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # E18：发布前真实全栈冒烟（复用 smoke.yml）；失败则不构建、不推送 ECS。
+  # 注意：冒烟自行 vite build，验证的是同一 commit 的等价构建，并非 tarball 字节级同一份产物。
+  smoke:
+    name: 发布前真实全栈冒烟
+    uses: ./.github/workflows/smoke.yml
+
   build-and-deploy:
     name: 构建产物并发布到阿里云 ECS
+    needs: smoke
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -161,6 +168,21 @@ jobs:
             set -euo pipefail
             chmod +x /opt/bagujing/incoming/deploy-ecs.sh
             /opt/bagujing/incoming/deploy-ecs.sh "/opt/bagujing/incoming/release-${RELEASE_ID}.tar.gz"
+
+      # E18：发布后只读探活（不登录、不调用 LLM、不写库）。带重试以等待 ECS 原子切换完成。
+      - name: 发布后只读探活（/api/health 与首页）
+        if: ${{ !inputs.dry_run }}
+        env:
+          PROBE_BASE: https://devask.hanalice.net
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 6 --retry-delay 10 --retry-all-errors --max-time 15 \
+            "${PROBE_BASE}/api/health" -o /tmp/health.json
+          cat /tmp/health.json; echo
+          grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' /tmp/health.json
+          curl -fsS --retry 3 --retry-delay 5 --retry-all-errors --max-time 15 \
+            -o /dev/null "${PROBE_BASE}/"
+          echo "探活通过"
 
       - name: 写入部署摘要
         if: always()
