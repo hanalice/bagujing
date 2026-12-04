@@ -4,6 +4,23 @@
 
 本项目（职问AI）采用多层级防御与质量保障策略，涵盖单元测试、安全契约测试、集成测试与静态类型检查。本章只写分层。单条契约在 `docs/backlog.md` 的 `### ID`；用例 ID、场景与预期结果在第 2–4 章的表格。
 
+### 1.1 分层与运行位置
+
+| 层级 | 作用 | 用例章节 | 运行位置 | 失败后果 |
+| :--- | :--- | :--- | :--- | :--- |
+| **回归（单元 / 契约）** | 既有行为不被改动破坏；每次都全量重跑 | §2、§3 | `qa-report.sh` 第 1、3 步（`backend npm test`、`frontend npm test`）：pre-commit、qa.yml（PR 与 push main） | qa-report FAIL，门禁非 0 |
+| **回归（端到端，mock）** | 页面主链路在 mock 后端下可用 | §4.1（已实现 5 条，其余登记未实现） | `frontend npm test` 内，随回归执行 | 同上 |
+| **静态检查** | 后端 ESLint 无 error | §2.16 | `qa-report.sh` 第 2 步；前端 lint 不入门禁（UT-QA-LINT-04） | 后端 lint error 则门禁非 0 |
+| **数据完整性** | `ai_clients`、`ai_audit_logs` 表结构可读 | `backend/scripts/verify-db.js` | `qa-report.sh` 第 4 步；CI 跳过 | 本机 FAIL 则门禁非 0 |
+| **覆盖率** | 历史 Lines 门槛（E15）、PR 新增行（E16） | §2.40、§2.61–2.63 | `qa-report.sh` 第 5–6 步；qa.yml PR 步骤 | Lines 低于门槛或 PR 新增行 < 80% 则 FAIL |
+| **冒烟（真实全栈）** | 真实后端 + `dist` + LLM 桩，不 mock 业务接口，验证登录、列表、详情、助教、越权链路 | §2.64 | **不在**默认门禁；手动 `smoke.yml`；发布前 `deploy.yml` 前置 job（待确认） | 冒烟 FAIL 则不发布（发布接线生效后） |
+| **发布后探活** | `/api/health` 与首页可用 | §2.64（UT-SMOKE-08） | `deploy.yml` 发布后只读步骤 | 探活失败则 job 失败 |
+
+**说明**
+- **回归**不是独立套件，而是既有单元、契约与 mock E2E 的每次全量重跑。每条用例的「回归点」描述标注了它守护的旧行为。
+- **冒烟**与回归互补：回归证明模块逻辑没坏；冒烟证明真实后端与构建产物能串起来。冒烟不替代回归，也不进默认门禁（省时间与 CI 成本）。
+- 冒烟的断言与数据见 `frontend/smoke/real-stack.spec.ts`；它使用固定夹具，不证明真实题库内容（见 `docs/automation-harness.md` §3.5.2）。
+
 - **后端单元测试 (Backend UT)**：采用 Node.js 原生 `node:test` + `node:assert/strict`，聚焦核心领域逻辑（大模型适配器、配置解析器、参数优先级合并与防御性容错）。
 - **AI 安全防护网关测试 (Security & E2E)**：基于专用自动化套件 `backend/scripts/qa-verify.js`，端到端验证 HMAC 请求签名、时钟防漂移、Nonce 防重放、Origin 跨域白名单及 429 速率限制。
 - **数据库与数据完整性 (Data Integrity)**：验证 SQLite 数据库中初始题库数据、客户端授权表 `ai_clients` 及审计日志 `ai_audit_logs` 的持久化与一致性。
@@ -1742,6 +1759,21 @@ C22 合入后 problems 关键字召回主路径改为 FTS（失败回退 LIKE）
 | UT-BE-COV-19 | Redis 日配额 `adjust` 降级链 | 前置：经 `ai-guard.js` 配额入口（§2.43）注入不同能力的假 Redis：A）仅 `incrby`；B）仅 `get`+`set`（无 incr/incrby）；C）仅 `incr`（预扣 `amount=3`）；D）仅 `decr`（回补 `amount=-2`）；E）无任何可用方法；F）`incr` 后计数为负。 | 1. A 走 `incrby(key,amount)` 返回其值；<br>2. B 读到 `current` 后 `set(key, String(Math.max(0,current+amount)))`，返回值不小于 0；<br>3. C 循环 `incr` 恰 3 次，结果为最后一次返回值；D 循环 `decr` 恰 2 次；<br>4. E 抛 `redis quota adjust requires incr/incrby/decr or get+set`；<br>5. F 把键置 `'0'`（有 `set`）并返回 `0`，不返回负数。 |
 | UT-BE-COV-20 | 换票 Redis nonce 重放与来源白名单边界 | 前置：`createAiGuard` 注入带 `set` 的假 Redis；A）`set(...,'PX',ttl,'NX')` 返回 `'OK'`；B）同 nonce 再请求，`set` 返回 `null`；C）`Origin` 的端口与规则端口不同；D）规则无端口 / 端口为 `*`；E）`Origin` 为非法 URL 字符串。 | 1. A → 非 `Replay blocked`，B → `401 { code:401, message:'Replay blocked' }`；<br>2. `set` 被调用时参数含 `'PX'`、`config.nonceTtlMs`、`'NX'`；<br>3. C → `403 Origin not allowed`；D → 任意端口放行；<br>4. E → `403`，不抛未捕获异常。 |
 | UT-BE-COV-21 | 解析审计失败不影响响应，带任务号则回写 token | 前置：`finalize`（§2.26）带 `missionId='m1'` 与已注入的 `currentDbPool`；A）`updateMissionTokens` 正常；B）stub 使其 reject；C）SQL 审计写入抛错。 | 1. A → `updateMissionTokens(pool,'m1',totalTokens)` 被调用恰 1 次，`totalTokens` 与审计一致；<br>2. B → `console.error` 首参含 `[ai-guard] Failed to update mission tokens:`，请求仍正常收口；<br>3. C → `console.error` 首参含 `[ai-guard] SQL audit failed:`，后续审计队列仍可继续入队（不因一次失败永久 reject）；<br>4. 无 `missionId` 时不调用 `updateMissionTokens`。 |
+
+### 2.64 真实全栈冒烟的结论判定与默认流程隔离（E18）（`backend/src/tests/smoke-judge.test.js` → `scripts/smoke/judge-smoke.mjs` + `.github/workflows/smoke.yml`；冒烟本体 `frontend/smoke/real-stack.spec.ts`）
+
+对应 **E18**（`docs/backlog.md` §E18）。冒烟本体不 mock 业务接口，由 `node scripts/smoke/run-real-smoke.mjs` 或 `smoke.yml` 手动运行，**不在**默认 `qa-report.sh` / pre-commit / `qa.yml` 中执行。本节单测只锁结论判定纯函数与「默认流程不接入」的静态契约，不在单测内起浏览器。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| UT-SMOKE-01 | 退出 0 且全部通过判 PASS | 前置：`judgeSmokeRun({ exitCode: 0, output: '5 passed (4.4s)' })`。 | 1. `status === 'PASS'`；2. `pass === 5`，`fail === 0`。 |
+| UT-SMOKE-02 | 存在失败用例判 FAIL | 前置：输出含 `1 failed` 与 `4 passed`，分别取退出码 1 与 0。 | 1. 两种情况 `status === 'FAIL'`；2. 原因分别为 `nonzero_exit` / `failed_tests`。 |
+| UT-SMOKE-03 | 退出 0 但零通过判 FAIL（防静默空跑） | 前置：输出 `No tests found`，退出码 0。 | 1. `status === 'FAIL'`；2. 原因 `no_tests_passed`。 |
+| UT-SMOKE-04 | 浏览器缺失不静默 SKIP | 前置：输出含 `Executable doesn't exist`，退出码 1。 | 1. `status === 'FAIL'`（手动 / 部署前必须真跑）。 |
+| UT-SMOKE-05 | 默认质量门禁不接入冒烟 | 前置：静态读 `scripts/qa-report.sh`、`scripts/format-qa-report.js`、`.githooks/pre-commit`、`.github/workflows/qa.yml`。 | 1. 四个文件均不含 `run-real-smoke` / `playwright.smoke.config` / `smoke.yml`；2. 默认流程行为与未接入前一致。 |
+| UT-SMOKE-06 | 冒烟工作流仅手动或被复用触发 | 前置：静态读 `.github/workflows/smoke.yml` 的 `on:` 块。 | 1. 含 `workflow_dispatch` 与 `workflow_call`；2. 不含 `push` / `pull_request` / `schedule`。 |
+| UT-SMOKE-07 | 发布前阻断：deploy 依赖冒烟 | 前置：静态读 `.github/workflows/deploy.yml`。 | 1. 存在 `smoke` job 且 `uses: ./.github/workflows/smoke.yml`；2. `build-and-deploy` 含 `needs: smoke`。 |
+| UT-SMOKE-08 | 发布后只读探活接线 | 前置：静态读 `deploy.yml`。 | 1. 探活步骤位于 ECS 原子部署之后、部署摘要之前；2. 请求 `${PROBE_BASE}/api/health` 并校验 `"ok": true`；3. 探活不依赖 `jq`。 |
 
 ## 3. 安全防护与集成测试用例 (Security & Integration)
 
