@@ -158,6 +158,19 @@ flowchart TD
 
 ---
 
+## 3.5.2 真实全栈冒烟：手动 / 部署前触发（E18）
+
+`scripts/smoke/run-real-smoke.mjs`：`vite build` 产物 + 临时 SQLite + 真实后端 + 本地 LLM 桩 + Playwright（SMOKE-01..05：登录守卫、真实登录、题目列表、详情三字段、助教流式问答）。不 mock 业务接口。
+
+| 项 | 约定 |
+| --- | --- |
+| 默认流程 | **不接入** `qa-report.sh` / pre-commit / `qa.yml`，省时间与 CI 成本；常规回归仍由单测、主路径 mock E2E 与 qa-report 承担 |
+| 触发 | `smoke.yml` 的 `workflow_dispatch`；`deploy.yml` 前置 `smoke` job（`needs` 阻断推送 ECS）。冒烟自建 `dist`，与 tarball 非字节级同一份产物 |
+| 裁决 | 退出 0 且至少 1 条通过、无失败 → PASS；其余 FAIL（不做 SKIP） |
+| 失败现场 | 上传 `frontend/test-results`（trace / 截图），保留 14 天 |
+| 端口 | 默认 3999 / 3101 / 4174，可用 `SMOKE_*_PORT` 覆盖 |
+| 数据 | 固定夹具：每次运行在临时目录新建 SQLite（2 分类、2 题目、1 详情；账号 `student` 为生产普通用户形态 role 2 仅 study，`smoke` 为夹具角色 `learner` study + chat_ai 仅用于助教用例），**不读** `backend/data/`，CI 无需私有数据。能证明链路与契约，**不能**证明真实题库内容（数量、分页、长文本）；真实内容正确性由单测与人工负责 |
+
 ## 3.6 裁判分工与合入棘轮（risk）
 
 对齐「机器裁判 vs 人裁判」：飞轮继续离人自转；只在高风险加闸。详细列约定见 [`backlog.md`](backlog.md) 文首。
@@ -271,6 +284,7 @@ flowchart TD
 | 2026-11-26 | 事故：并发日修 PR 的人工合并把 S22 写回 todo，次日又开 PR #103。队列表改为 done 胜出 + 完成记录收回；多于一条日修 PR 不自动合并 |
 | 2026-11-30 | §3.6 裁判分工与 risk 棘轮（方案 B：旁路 high 不堵飞轮）；缺口表补 E151/棘轮；邮件增加 `waiting_ack` |
 | 2026-11-30 | §3.5.1 覆盖率：多指标同报、硬门槛仅 Lines；Branch 40%→50% 棘轮暂不做 |
+| 2026-12-04 | §3.5.2 真实全栈冒烟（E18）：手动 / 部署前触发，不进默认门禁 |
 | 2026-12-01 | 缺口 #12 的挑包、闭包、回滚与邮件见 `dependency-upgrade-strategy.md`；分拣脚本尚未接入 |
 | 2026-12-01 | 缺口 #12 接入 `pick-vulnerability-upgrade.sh`：日修 cron 收回队列表之后入队至多 1 条 |
 | 2026-12-01 | PR 正文的 Test plan 由 `qa.yml` 检查：空勾失败。日修、周扫、拆条、月报只在检查跑完后写 `- [x]` |

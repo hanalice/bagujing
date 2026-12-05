@@ -120,6 +120,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | E16 | feat | gate | auto | waiting_ack | 20 | high | PR 新增可执行行行覆盖率低于 80% 则 CI 失败（不补已有代码存量） |
 | E152 | feat | gate | auto | waiting_ack | 30 | high | 只加单测，把前后端历史 Lines 各补到 ≥80%（不改 E15/E16 门禁） |
 | E17 | feat | gate | auto | done |  |  | 部署文档 §3 环境变量名与代码及 .env.example 不一致则单测失败 |
+| E18 | feat | test | manual | waiting_ack |  | high | 真实全栈冒烟：仅手动或部署前经 smoke.yml 触发，不接入默认 qa-report / pre-commit / qa.yml；发布流程接线（deploy.yml）与探活待人确认 |
 | S12 | fix | scan | auto | done |  |  | 无 Redis 时 middleware 内存 nonce 按 TTL 过期淘汰 |
 | S13 | feat | scan | auto | done |  |  | 有 Redis 时日配额预扣/回补走 Redis，否则内存 Map |
 | S14 | fix | scan | auto | done | 10 |  | 对齐 security-ai-guard.md：去掉「月配额」已落地暗示，只写日配额 |
@@ -538,6 +539,18 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 - **不做**：改 `docs/security-ai-guard.md`（S8/S11/S14）；对齐散文、架构图或 Nginx 段落；新增环境变量。
 - **residual**：两份 `.env.example` 都没有的内部开关不要求进表。
 
+### E18
+
+人定：冒烟**不**进每次提交与 CI（省时间与成本，扫描/日修已覆盖常规回归）。`risk=high`（改动发布流程 `deploy.yml`，按规则需人工确认后再提交，状态 `waiting_ack`）。
+
+- **做**：`scripts/smoke/run-real-smoke.mjs` 编排 `vite build` 产物 → 临时 SQLite → 真实后端 → LLM 桩 → Playwright（`frontend/playwright.smoke.config.ts`，`frontend/smoke/real-stack.spec.ts` SMOKE-01..05）。结论由 `scripts/smoke/judge-smoke.mjs` 判定（零通过或有失败即 FAIL）。`.github/workflows/smoke.yml` 支持 `workflow_dispatch` 手动触发，并以 `workflow_call` 供发布流程复用；失败上传 trace/截图。
+- **不做**：接入 `scripts/qa-report.sh`、`.githooks/pre-commit`、`qa.yml` 的默认流程；mock 业务接口；把冒烟放进 `npm test`；自动定时运行（需要时另开项）。
+- **发布接入（人已选）**：`deploy.yml` 新增前置 job `smoke`（`uses: ./.github/workflows/smoke.yml`），`build-and-deploy` `needs: smoke`，冒烟失败则不推送 ECS。冒烟自建 `dist`，与 tarball 非字节级同一份产物。
+- **数据（人已选）**：保留固定夹具，CI 不接触私有数据。冒烟不覆盖真实题库内容。
+- **冒烟账号（人已选，已实现）**：`student`（生产普通用户形态，role 2，仅 study）跑 SMOKE-01..04 与越权用例 SMOKE-06（调 `/api/chat` 应 403，错误信息含 `chat_ai`）；`smoke`（夹具角色 `learner`：study + chat_ai）只跑助教正向 SMOKE-05。生产权限不变：普通用户无 `chat_ai` 是现行设计。
+- **探活（人已选，已接线）**：`deploy.yml` 在 ECS 切换后、摘要前，带重试请求 `/api/health`（校验 `ok:true`）与首页，失败则 job 失败；dry_run 跳过。
+- **residual**：主路径 mock E2E 仍在默认流程中，与冒烟互不替代；未覆盖 §4.1 登记但未实现的 E2E 用例。
+
 ---
 
 ### V1
@@ -638,3 +651,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-02 | E15 旁路待手合：历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151）（risk=high Draft） |
 | 2026-12-03 | E16 旁路待手合：PR 新增可执行行行覆盖率低于 80% 则 CI 失败（不补已有代码存量）（risk=high Draft） |
 | 2026-12-04 | E152 旁路待手合：只加单测，把前后端历史 Lines 各补到 ≥80%（不改 E15/E16 门禁）（risk=high Draft） |
+| 2026-12-04 | E18 待确认：真实全栈冒烟改为手动 / 部署前触发（smoke.yml），不接入默认质量门禁；deploy.yml 变更 risk=high，等待人工确认（waiting_ack） |
