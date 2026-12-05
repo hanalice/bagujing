@@ -1775,6 +1775,55 @@ C22 合入后 problems 关键字召回主路径改为 FTS（失败回退 LIKE）
 | UT-SMOKE-07 | 发布前阻断：deploy 依赖冒烟 | 前置：静态读 `.github/workflows/deploy.yml`。 | 1. 存在 `smoke` job 且 `uses: ./.github/workflows/smoke.yml`；2. `build-and-deploy` 含 `needs: smoke`。 |
 | UT-SMOKE-08 | 发布后只读探活接线 | 前置：静态读 `deploy.yml`。 | 1. 探活步骤位于 ECS 原子部署之后、部署摘要之前；2. 请求 `${PROBE_BASE}/api/health` 并校验 `"ok": true`；3. 探活不依赖 `jq`。 |
 
+### 2.65 S27 解析近似缓存：仅非个性化可命中、键归一化与命中/失效审计（`backend/src/tests/answer-approx-cache.test.js` → generate 路径近似缓存纯函数 / handler 探针；与 §2.10 / §2.35 精确 `cached_answer` 正交）
+
+对应 **S27**（`docs/backlog.md` §S27；D4 子项）。相对既有 SQLite 精确早退（`details.answer` 非空且未 `force` → `reason: 'cached_answer'`，**A7/S10**）：本项冻结 `POST /api/problems/:id/answer/generate` 的**近似缓存**最小契约——只服务**非个性化**请求；缓存键仅来自**题目 + 结构化输入归一化**；命中门槛与失效边界可单测；命中与失效均写可区分的审计 `reason`。本表**不**替代精确 `cached_answer`，也**不**把 chat SSE 纳入近似缓存。
+
+**个性化判定（写死，供 `hasPersonalizedGenerateInput(body)` 或等价导出）**：下列任一为真则视为个性化，**禁止**近似命中：
+
+1. `body.personalize === true`（或字符串 `'true'`，大小写不敏感）；
+2. 非空字符串：`userNote` / `customPrompt` / `tone` / `audience`（trim 后 `length > 0`）；
+3. `preferences` 为非空对象或非空数组（`Object.keys`/`length > 0`）；
+4. body 显式携带用于塑形答案的 `userId` / `user_id`（非空）。
+
+仅有 `force`、空串、缺省字段、或与上列无关的键 → **非个性化**，允许走近似查找（仍受 `force` / 精确缓存 / 门槛约束）。
+
+**缓存键**：`buildApproxCacheKey({ problemId, structuredInput, modelId?, promptVersion? })`（或等价）产出稳定字符串；`structuredInput` 只含题目侧与生成 schema 相关归一化字段（题目标题/题面快照、结构化三字段 schema 标识等）。**禁止**把登录 `req.user.id`、`x-user-id`、client 密钥、个性化字段原文并入键。归一化至少：字符串 trim、连续空白折叠为单空格、对象键排序后稳定序列化。
+
+**命中门槛**：导出可断言常量 `APPROX_CACHE_HIT_THRESHOLD`（写死为 `1`，禁止读 env）与 `scoreApproxStructuredInput`——归一化结构化输入全等 → 分=`1` 视为达到命中门槛；同 `problemId` 近邻用本地 title 字符 Jaccard 且严格 `< 1`，`lookupApproxCache` 返回 `invalidateReason: 'below_threshold'`（可测失效边界）。命中当且仅当 `score >= APPROX_CACHE_HIT_THRESHOLD`；不接向量/embedding。
+
+**审计 reason（与精确缓存区分）**：
+
+- 近似命中早退：`finalize({ status: 'ok', reason: 'approx_cached_answer', upstreamReached: false, ... })`；
+- 存在候选但因个性化 / 模型·版本不匹配 / 未达门槛 / `force` 而丢弃：写入审计 `reason === 'approx_cache_invalidated'`（可与后续 `generated_answer` 同请求先后出现，或在探针层捕获独立 `appendAudit`），**不得**静默丢弃无审计。
+
+**协议 / 时序**（下一阶段 `it()` 须对齐）：
+
+1. 隔离 SQLite；题 `details.answer` 按用例置空或置精确缓存；注入/填充近似缓存存储（进程内 Map 或本地表均可，**禁止**测码依赖真 Redis / 向量库）。
+2. 非个性化、无 `force`、无精确答案：写入一条近似条目 → 再请求同题同归一化输入 → 零次上游、`approx_cached_answer`。
+3. 对照：同键但 body 带个性化字段 → 不得近似命中；对照：换 `user.id` 但非个性化同键 → 仍可命中（共享非个性化答案）。
+4. `force: true`、模型/版本元数据不一致、未达门槛 → 失效路径写 `approx_cache_invalidated`，再走生成或精确路径契约。
+5. 精确 `details.answer` 非空且未 `force` 时仍优先 `cached_answer`（本项不得抢先用近似短接改写该路径）。
+
+**测法**：`node:test` + `node:assert/strict`；建议 `backend/src/tests/answer-approx-cache.test.js`（可复用 `answer-cached-structured.test.js` / `llm.test.js` 的 handler 探针）。禁止真上游、真 Redis、外网 embedding/向量服务。`it()` 标题须包含下表 ID。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| UT-APPROX-CACHE-01 | 非个性化 + 归一化键全等 → 近似命中且零次上游 | 前置：题 `details.answer` 为空；近似存储预置同 `problemId`、同归一化结构化输入的合法三字段答案；body `{}` 或 `{ "force": false }`（无个性化字段）；spy `invoke`/`stream` 与 `finalize`；经 generate handler。 | 1. HTTP **200**，`code === 0`，`data.cached === true`（或显式 `data.approxCached === true`，测码注释与实现择一并锁定）；响应含与预置条目一致的 `summary`/`keyPoints`/`nextStep`（或等价 `answer` 规范串）；<br>2. 上游 `invoke`/`stream` 次数 === **0**；<br>3. `finalize` 恰好 1 次：`reason === 'approx_cached_answer'`、`upstreamReached === false`。 |
+| UT-APPROX-CACHE-02 | 命中门槛：空白/键序差异经归一化后仍命中 | 前置：存条目时 structuredInput 为 `{ "title": "LRU 缓存", "schema": "c41" }`；请求侧提供语义相同但含首尾空格、标题内双空格、或对象键顺序打乱的输入；非个性化；无精确答案；无 `force`。 | 1. `buildApproxCacheKey`（或 handler 路径）两次键字符串**全等**；<br>2. 第二次请求近似命中（零次上游，`reason === 'approx_cached_answer'`）；<br>3. 证明门槛建立在**归一化**而非原始 JSON 字节全等。 |
+| UT-APPROX-CACHE-03 | 未达门槛：归一化后键不同则 miss | 前置：同 `problemId` 存条目 title=`LRU 缓存`；请求题面 title=`LFU 缓存`（归一化后不等价）；非个性化；无精确答案；spy 上游返回合法三字段。 | 1. **不**走 `approx_cached_answer`；`invoke` 次数 ≥ **1**；<br>2. 同题近邻可探测且 `score < APPROX_CACHE_HIT_THRESHOLD` → `lookupApproxCache.invalidateReason === 'below_threshold'`，审计须含 `approx_cache_invalidated`；最终成功路径 `reason === 'generated_answer'`；<br>3. HTTP 200 时 `data.cached === false`（不得伪称精确/近似命中）。 |
+| UT-APPROX-CACHE-04 | 个性化字段存在 → 禁止近似命中 | 前置：近似存储已有同题同归一化键的高分条目；分别发 body 含非空 `userNote` / `customPrompt` / `tone` / `audience` / 非空 `preferences` / `personalize: true` / 非空 `userId`（每组至少覆盖一类，可参数化）；无 `force`；无精确 `details.answer`；spy 上游。 | 1. 每一组均**不得** `reason === 'approx_cached_answer'`；上游被调用（或走既有失败契约），响应不得以近似缓存短接返回他人/共享条目正文；<br>2. 若查找前已见候选，须出现 `approx_cache_invalidated`（或等价「因个性化跳过」的审计 reason，测码写死与实现一致的一个名字并断言）；<br>3. `hasPersonalizedGenerateInput(body) === true`（纯函数可单测）。 |
+| UT-APPROX-CACHE-05 | 缓存键不含 user id / 个性化原文 | 前置：同一 `problemId` 与同一非个性化结构化输入；A）`req.user.id=1`；B）`req.user.id=2` 且带伪造 `x-user-id`；分别计算 `buildApproxCacheKey` 或观察写入存储的键。 | 1. A/B 键字符串**全等**；<br>2. 键序列化文本**不包含** `'1'`/`'2'` 作为用户主键片段，也不包含 `userNote` 等个性化字段原文；<br>3. 键中可含 `problemId` 与归一化 title/schema；证明「只使用题目与结构化输入归一化结果」。 |
+| UT-APPROX-CACHE-06 | force:true 失效：不近似命中 | 前置：近似存储有可命中条目；body `{ "force": true }`；非个性化；spy 上游返回另一组三字段。 | 1. `invoke` ≥ **1**；不得 `approx_cached_answer`；<br>2. 须写 `approx_cache_invalidated`（或在 force 短路前明确跳过查找且测码断言「零次读近似存储」二选一，注释写死）；<br>3. 成功时 `data.cached === false`，`reason === 'generated_answer'`。 |
+| UT-APPROX-CACHE-07 | 跨模型/跨版本条目不得命中 | 前置：存条目元数据 `modelId='gpt-old'`、`promptVersion='v1'`；当前运行 `OPENAI_GENERATION_MODEL`（或等价）与/或 prompt 版本为 `'gpt-new'` / `'v2'`；非个性化；同归一化题面；spy 上游。 | 1. **不**返回旧模型条目正文；不得 `approx_cached_answer`；<br>2. 审计含 `approx_cache_invalidated`（候选因模型/版本拒绝）；<br>3. 随后可 `generated_answer`；证明禁止跨模型/跨版本混用。 |
+| UT-APPROX-CACHE-08 | 精确 cached_answer 优先于近似 | 前置：`details.answer` 已是合法三字段 JSON；近似存储另有**不同**正文的同题条目；body 无 `force`、非个性化。 | 1. 响应正文/三字段等于**库内精确** `details.answer`，不等于近似条目；<br>2. `finalize` `reason === 'cached_answer'`（**不是** `approx_cached_answer`）；零次上游；<br>3. 与 §2.35 UT-CACHE-STRUCT-01 合取：S27 不得抢改精确早退。 |
+| UT-APPROX-CACHE-09 | 命中路径配额：upstreamReached false | 前置：同 UT-APPROX-CACHE-01 命中；spy `finalize`。 | 1. payload 含 `upstreamReached: false`、`reason: 'approx_cached_answer'`；<br>2. 与 A7 合取：不得因近似命中按长文本估 token 扣配额（本行锁传参；数值回补见 UT-QUOTA-CACHE-* 手法可复用）；<br>3. 审计可统计该 reason 次数。 |
+| UT-APPROX-CACHE-10 | 无 Redis / 无向量依赖（静态+运行） | 前置：静态检查近似缓存实现模块；挂钩 `globalThis.Redis` 构造计数与 `fetch` URL 分类计数；运行一次命中与一次 miss。 | 1. 源码**不**含 `REDIS_URL` / Redis 客户端 / embedding·vector 依赖即可命中/失效；<br>2. 命中路径 `fetch` 次数 === **0**；全程 `redisCtor === 0` 且 redis/embed/vector URL 的 `fetch` 次数 === **0**；<br>3. FAIL：以「必须上 Redis 或向量库」为通过条件，或用恒真计数断言敷衍。 |
+| UT-APPROX-CACHE-11 | 生产默认开关不被本项改写 | 前置：只读近似缓存启用条件（env 解析或默认常量）；删除相关 env 后加载模块。 | 1. 默认行为与合入前兼容：未显式开启时不得突然在生产路径强制改写现网精确缓存语义；若用开关，默认值须可断言且**不是**「未设即强制全开并改代码默认」；<br>2. 单测可通过注入 `enabled: true` 覆盖 UT-APPROX-CACHE-01；<br>3. 本行不要求运维改 `.env` 默认。 |
+| UT-APPROX-CACHE-12 | 本项不要求 TTL/容量/生产开关落地 | 前置：对照 backlog S27 residual；夹具不注入时钟推进 TTL；连续 `put` 多条不同键；调用 `lookupApproxCache` 触发 `below_threshold` 并 `noteApproxCacheInvalidation`。 | 1. 源码无 TTL/`setInterval`/LRU/`maxSize` 驱逐实现；连续写入后 `getApproxCacheSize()` === 写入条数（证明本项不做容量淘汰）；<br>2. `below_threshold` 分支可达：`invalidateReason === 'below_threshold'`，且失效事件数组长度严格递增（禁止 `length >= 0` 恒真）；<br>3. 不要求生产开关迁移文档；仅锁非个性化门禁、键归一化、命中门槛、命中/失效审计与跨模型隔离。 |
+
+---
+
 ## 3. 安全防护与集成测试用例 (Security & Integration)
 
 ### 3.1 AI 防护网关安全防御 (`backend/scripts/qa-verify.js`)
@@ -2178,6 +2227,20 @@ Prompt 内容来自数据库，不能只依赖客户端 `AI_MAX_INPUT_CHARS` 防
 | IT-BE-COV-13 | 注册写库失败 500、待审批账号登录 401 | 前置：A）隔离库内 `DROP TABLE users` 之后 `POST /api/auth/register` body `{username:'u1',password:'p1'}`（`getUserByUsername` 或写入抛错）；B）库内 `pending` 用户用正确口令 `POST /api/auth/login`。 | 1. A → `500`，body `code===500` 且 `message` 为非空字符串；<br>2. B → `401 { code:401, message:'Account is pending approval' }`，响应不含 `token`。 |
 | IT-BE-COV-14 | 全局错误兜底返回 JSON | 前置：A）`POST /api/auth/register` 发送 `Content-Type: application/json` 且 body 为非法 JSON `{bad`；B）study 票请求 `GET /api/maf/missions`，且隔离库里 `DROP TABLE maf_mission_audits`（该路由无 try/catch，错误经 `asyncHandler` 进兜底）。 | 1. A → HTTP 状态 `=== 400`（body-parser 的 `status`），body `{ code:400, message:<非空字符串> }`；<br>2. B → `500`，body `code===500`、`message` 为非空字符串；<br>3. 两者响应均为 JSON（`Content-Type` 含 `application/json`），不泄漏堆栈字段，进程不崩溃。 |
 | IT-BE-COV-15 | chat 预算保留长度超限的 SSE 早退 | 前置：admin 或 `chat_ai` 票；通过 `AI_PROMPT_MAX_CHARS` 设一个小于 system+问题保留长度的值（沿用 §3.5 夹具）；`POST /api/chat`。 | 1. SSE 含 `data: {"type":"error","message":"Prompt budget maxChars is smaller than system and question reserved length"}`；<br>2. 审计 `reason==='prompt_budget_reserved_exceeds_max'`、`upstreamReached===false`；<br>3. 模型 `stream` 调用次数 `0`。 |
+
+### 3.32 S27 非个性化近似缓存与 generate 路由集成 / 跨用户隔离（`backend/src/tests/answer-approx-cache-integration.test.js`；可与 §3.22 / §3.14 同进程夹具联立）
+
+对应 **S27** 在真实 HTTP 路径上的集成：经 `app.handle` 或真实 `POST /api/problems/:id/answer/generate` 走鉴权 → Guard →（精确 `cached_answer` 门）→ **个性化门禁** → 近似查找（归一化键 / 命中门槛）→ 命中早退或失效审计 → stub 上游生成。须锁：非个性化可命中、个性化不可命中、键不含用户主键、跨模型失效、精确缓存优先、审计 reason 可区分；**不得**引入真 Redis/向量。单元纯函数见 §2.65。`it()` 标题须包含下表 ID。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| IT-APPROX-CACHE-01 | 非个性化连续两次：第二次近似命中 | 前置：隔离 SQLite；题无 `details.answer`；已登录 `study`；近似缓存启用（测码注入）；第一次 `POST .../answer/generate` body `{}`，stub `invoke` 返回合法三字段并允许写入近似存储；第二次同用户或另一登录用户、同 body、同题。 | 1. 第一次：HTTP 200，`code === 0`，`data.cached === false`，审计 `generated_answer`，`invoke === 1`；<br>2. 第二次：HTTP 200，`code === 0`，近似命中（`cached === true` 或 `approxCached === true`），三字段与第一次成功正文一致，`invoke` 总次数仍为 **1**；<br>3. 第二次审计 `reason === 'approx_cached_answer'`，`upstreamReached === false`。 |
+| IT-APPROX-CACHE-02 | 个性化请求不得读到共享近似条目 | 前置：同 IT-APPROX-CACHE-01 已写入近似条目；用户 B 带 body `{ "userNote": "按我的简历改" }`（或其它 §2.65 个性化字段）请求同题；spy 上游。 | 1. **不**返回近似条目作为短接成功体（不得 `approx_cached_answer`）；<br>2. 审计可见 `approx_cache_invalidated`（或个性化跳过 reason）且/或最终 `generated_answer`；`invoke` ≥ 1；<br>3. 响应若 200 则 `data.cached === false`。 |
+| IT-APPROX-CACHE-03 | 两用户非个性化可共享；个性化用户不污染键 | 前置：用户 A（id=1）非个性化生成并写入近似缓存；用户 B（id=2）非个性化同题请求；用户 C（id=3）带 `customPrompt` 请求。 | 1. B 命中近似（零新增上游），审计 `approx_cached_answer`；<br>2. C 不命中；<br>3. 存储键/审计证明 B 与 A 共用题目+归一化输入键，C 未把 `customPrompt` 写入可被 B 命中的键。 |
+| IT-APPROX-CACHE-04 | force 与精确缓存优先级 | 前置：A）库内已有精确 `details.answer`，近似存储另有不同正文；无 force。B）仅有近似条目；`force: true`。 | 1. A → `reason === 'cached_answer'`，正文为库内精确值；<br>2. B → 不近似命中，上游 ≥1，`generated_answer`；<br>3. 调用序可观测：精确门在近似查找之前。 |
+| IT-APPROX-CACHE-05 | 模型/版本变更后旧条目失效可审计 | 前置：在 modelId=old 下写入近似命中条目；切换 generation 模型或 promptVersion 后，非个性化再请求同题；stub 上游。 | 1. 不得短接旧正文；出现 `approx_cache_invalidated`；<br>2. 新成功路径 `generated_answer` 且可写入新模型元数据条目；<br>3. HTTP 200 时 `cached === false`（首次新模型）。 |
+| SEC-APPROX-CACHE-01 | 客户端不得注入缓存键/分数/跨用户复用开关 | 前置：合法 `study`；body 除合法字段外附加 `approxCacheKey`、`cacheScore`、`hitThreshold`、`sharePersonalized: true`、`victimUserId`、`useVector: true`、`redisKey` 等；对照基线非个性化命中行为；spy 网络/Redis。 | 1. 服务端**忽略**上述字段：命中与否仍由服务端归一化键+门槛+个性化门禁决定；不得因客户端伪造成功读到其它用户个性化答案；<br>2. **零次**外网向量/Redis 因这些字段被触发；<br>3. HTTP 不因附加字段单独 5xx；公开断言不写可复现的「如何伪造键读取他人口答」步骤。 |
+| SEC-APPROX-CACHE-02 | 边界：不要求 TTL/容量/生产开关/向量库 | 前置：只读 backlog S27 范围与本表断言复核。 | 1. PASS **不**要求 Redis/向量库、TTL 到期、容量淘汰、或改生产默认开关策略；<br>2. 本表以 HTTP 状态、`finalize` reason、上游调用次数与响应字段为判据；<br>3. 与 §2.65 UT-APPROX-CACHE-10/11/12 合取。 |
 
 ---
 

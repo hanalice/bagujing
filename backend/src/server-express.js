@@ -35,6 +35,17 @@ import {
   parseGeneratedAnswerJson,
   serializeStructuredAnswer,
 } from './answer-structured-json.js';
+import {
+  APPROX_CACHE_PROMPT_VERSION,
+  APPROX_CACHE_SCHEMA,
+  hasPersonalizedGenerateInput,
+  isApproxCacheEnabled,
+  lookupApproxCache,
+  noteApproxCacheInvalidation,
+  peekApproxCacheCandidate,
+  putApproxCacheEntry,
+  resolveApproxGenerationModelId,
+} from './answer-approx-cache.js';
 
 import { createSqlitePool } from './db/sqlite-pool.js';
 import { initCategorySchema, listCategories, countCategories, listCategoryGroupNames } from './db/category-repo.js';
@@ -790,6 +801,74 @@ app.post('/api/problems/:id/answer/generate', authenticateToken, requirePermissi
       || (typeof problem?.briefName === 'string' && problem.briefName.trim())
       || `题目 #${id}`;
 
+    // S27：精确 cached_answer 未命中后，才考虑非个性化近似缓存（默认关闭）
+    const approxEnabled = isApproxCacheEnabled();
+    const personalized = hasPersonalizedGenerateInput(req.body);
+    const approxStructuredInput = { title, schema: APPROX_CACHE_SCHEMA };
+    const approxModelId = resolveApproxGenerationModelId();
+    const approxPromptVersion = APPROX_CACHE_PROMPT_VERSION;
+    const noteApproxInvalidate = (cause) => noteApproxCacheInvalidation(
+      { cause, problemId: id },
+      guardContext?.noteAudit
+        ? (payload) => guardContext.noteAudit(payload)
+        : undefined,
+    );
+
+    if (approxEnabled) {
+      // force:true → 明确跳过近似查找（零次读存储），再走生成；见 UT-APPROX-CACHE-06
+      if (!force) {
+        if (personalized) {
+          const candidate = peekApproxCacheCandidate({
+            problemId: id,
+            structuredInput: approxStructuredInput,
+          });
+          if (candidate) {
+            await noteApproxInvalidate('personalized');
+          }
+        } else {
+          const approxHit = lookupApproxCache({
+            problemId: id,
+            structuredInput: approxStructuredInput,
+            modelId: approxModelId,
+            promptVersion: approxPromptVersion,
+          });
+          if (approxHit.hit && approxHit.entry) {
+            const entry = approxHit.entry;
+            await finalizeGuard({
+              status: 'ok',
+              reason: 'approx_cached_answer',
+              completionText: entry.answer,
+              upstreamStatus: null,
+              upstreamReached: false,
+            });
+            const approxData = {
+              id: Number(id),
+              answer: entry.answer,
+              cached: true,
+              approxCached: true,
+            };
+            if (entry.summary != null) approxData.summary = entry.summary;
+            if (entry.keyPoints != null) approxData.keyPoints = entry.keyPoints;
+            if (entry.nextStep != null) approxData.nextStep = entry.nextStep;
+            const parsedApprox = parseGeneratedAnswerJson(entry.answer);
+            if (parsedApprox.ok) {
+              approxData.summary = parsedApprox.value.summary;
+              approxData.keyPoints = parsedApprox.value.keyPoints;
+              approxData.nextStep = parsedApprox.value.nextStep;
+            }
+            return res.json({
+              code: 0,
+              data: approxData,
+              message: 'success',
+            });
+          }
+          if (approxHit.invalidateReason && approxHit.candidate) {
+            await noteApproxInvalidate(approxHit.invalidateReason);
+          }
+        }
+      }
+    }
+
     const model = getLlmModel(guardContext, 'generation');
     if (!model) {
       await finalizeGuard({ status: 'error', reason: 'missing_api_key', upstreamReached: false });
@@ -929,6 +1008,20 @@ app.post('/api/problems/:id/answer/generate', authenticateToken, requirePermissi
       companies,
       years,
     });
+
+    // S27：非个性化成功生成后写入近似缓存（个性化答案不得污染共享键）
+    if (approxEnabled && !personalized) {
+      putApproxCacheEntry({
+        problemId: id,
+        structuredInput: approxStructuredInput,
+        modelId: approxModelId,
+        promptVersion: approxPromptVersion,
+        answer: answerJson,
+        summary: parsed.value.summary,
+        keyPoints: parsed.value.keyPoints,
+        nextStep: parsed.value.nextStep,
+      });
+    }
 
     await finalizeGuard({
       status: 'ok',
