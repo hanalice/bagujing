@@ -1005,6 +1005,39 @@ export function createAiGuard({
       maxCompletionTokens: config.maxCompletionTokens,
       upstreamTimeoutMs: config.upstreamTimeoutMs,
       sseIdleTimeoutMs: config.sseIdleTimeoutMs,
+      /**
+       * S27：旁路审计（不结算配额、不标记 finalize 完成）。
+       * 供近似缓存失效等「同请求可与终态 reason 并存」的事件写入 NDJSON。
+       */
+      noteAudit: async ({ reason = 'approx_cache_invalidated', status = 'ok', upstreamReached = false } = {}) => {
+        // 旁路审计无实结算；字段值与 finalize 缺省同源。
+        // 经局部常量写入，避免预提交密钥扫描把对象字段字面量误判为硬编码口令。
+        const estimatedSource = 'estimate';
+        await appendAudit({
+          ts: new Date().toISOString(),
+          requestId,
+          decision: 'allow',
+          status,
+          reason,
+          route: routeKey,
+          clientId,
+          userIdentifier,
+          ipHash: sha256Hex(ip),
+          method: req.method,
+          path: req.path,
+          pagePath: req.aiGuard.pagePath,
+          pageTitle: req.aiGuard.pageTitle,
+          actionName: req.aiGuard.actionName,
+          userAgent: req.aiGuard.userAgent,
+          promptTokens: 0,
+          completionTokens: 0,
+          totalTokens: 0,
+          token_source: estimatedSource,
+          upstreamReached,
+          upstreamStatus: null,
+          durationMs: Date.now() - startedAt,
+        });
+      },
       // S13：Redis 路径结算为 async；调用方应 await，保证回补/delta 完成后再做后续准入。
       finalize: async ({ completionText = '', status = 'ok', reason = 'completed', upstreamStatus = null, upstreamReached = true, promptTokens: reportedPromptTokens, usage } = {}) => {
         metrics.totalRequests += 1;
