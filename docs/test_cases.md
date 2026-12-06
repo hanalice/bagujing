@@ -1822,6 +1822,25 @@ C22 合入后 problems 关键字召回主路径改为 FTS（失败回退 LIKE）
 | UT-APPROX-CACHE-11 | 生产默认开关不被本项改写 | 前置：只读近似缓存启用条件（env 解析或默认常量）；删除相关 env 后加载模块。 | 1. 默认行为与合入前兼容：未显式开启时不得突然在生产路径强制改写现网精确缓存语义；若用开关，默认值须可断言且**不是**「未设即强制全开并改代码默认」；<br>2. 单测可通过注入 `enabled: true` 覆盖 UT-APPROX-CACHE-01；<br>3. 本行不要求运维改 `.env` 默认。 |
 | UT-APPROX-CACHE-12 | 本项不要求 TTL/容量/生产开关落地 | 前置：对照 backlog S27 residual；夹具不注入时钟推进 TTL；连续 `put` 多条不同键；调用 `lookupApproxCache` 触发 `below_threshold` 并 `noteApproxCacheInvalidation`。 | 1. 源码无 TTL/`setInterval`/LRU/`maxSize` 驱逐实现；连续写入后 `getApproxCacheSize()` === 写入条数（证明本项不做容量淘汰）；<br>2. `below_threshold` 分支可达：`invalidateReason === 'below_threshold'`，且失效事件数组长度严格递增（禁止 `length >= 0` 恒真）；<br>3. 不要求生产开关迁移文档；仅锁非个性化门禁、键归一化、命中门槛、命中/失效审计与跨模型隔离。 |
 
+### 2.66 V1 `proxy-addr` 锁文件升至 2.0.8（`backend/src/tests/proxy-addr-lock.test.js` → 只读 `backend/package-lock.json` / `backend/package.json`；对照 `.github/workflows/qa.yml` / `vulnerability-report.yml`）
+
+对应 **V1**（`docs/backlog.md` §V1；来源 osv / GHSA-jqcg-44mw-7w3h）。目标包为运行时传递依赖：父级 `node_modules/express` 声明 `proxy-addr` 范围已能装下 `2.0.8`；锁文件当前/目标为 `2.0.7`→`2.0.8`；闭包内允许随动的子依赖仅为升级前依赖树上的 `forwarded`、`ipaddr.js`。本表锁合入后的可判定状态（版本钉死、父级同主版本可装、闭包边界、变更面不超过锁文件/可选同主版本 `package.json` 范围），**不**把业务源码改写、跨主版本、月报其它包、或把 OSV 接进 `qa.yml` 失败条件列为 PASS。契约正文以 backlog 为准。
+
+**测法**：`node:test` + `node:assert/strict`；建议 `backend/src/tests/proxy-addr-lock.test.js`。① `JSON.parse` 读 `backend/package-lock.json`（`packages['node_modules/proxy-addr']` 等）；② 读 `backend/package.json` 判断是否直接依赖；③ 用 `semver`（若已是依赖）或等价「主版本相同 + range 含目标」纯函数断言父级/`package.json` 范围；④ 静态读工作流文件确认本项断言集合不含「必须改工作流」。禁止联网、禁止为绿改 `backend/src/**` 业务文件、禁止 `npm install` 升树外包装绿。`it()` 标题须包含下表 ID。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| UT-PROXY-ADDR-01 | 锁文件 `proxy-addr` 版本钉为 `2.0.8` | 前置：读取 `backend/package-lock.json`；取 `packages['node_modules/proxy-addr']`（若无 `packages` 则回退 `dependencies['proxy-addr']` 的 lock 形态，测码注释写死选用路径）。 | 1. 条目存在；<br>2. `version === '2.0.8'`（字符串全等）；<br>3. **不等于** `'2.0.7'`。 |
+| UT-PROXY-ADDR-02 | `resolved` / `integrity` 指向 2.0.8 产物 | 前置：同 UT-PROXY-ADDR-01 的 `proxy-addr` 条目。 | 1. `resolved` 为非空字符串且包含 `proxy-addr-2.0.8`（或 registry URL 路径段等价指向 2.0.8 tarball）；<br>2. `integrity` 为非空字符串（以 `sha512-` 开头或现网 npm integrity 形态）；<br>3. `resolved` **不**包含 `proxy-addr-2.0.7.tgz` 作为唯一指向。 |
+| UT-PROXY-ADDR-03 | 锁内无残留安装版本 `2.0.7` 的 `proxy-addr` | 前置：遍历 `packages` 中 `key === 'node_modules/proxy-addr'` 或 `key.endsWith('/node_modules/proxy-addr')` 的全部条目；另检查顶层 `dependencies.proxy-addr`（若存在）。 | 1. 每一个命中条目的 `version === '2.0.8'`；<br>2. 命中条目数 ≥ 1；<br>3. **零条** `version === '2.0.7'`。 |
+| UT-PROXY-ADDR-04 | 父级 `express` 范围同主版本且装得下 `2.0.8` | 前置：读 `packages['node_modules/express'].dependencies['proxy-addr']` 得 range 字符串（现网 `^2.0.7`）；目标版本 `'2.0.8'`。 | 1. range 存在且为非空字符串；<br>2. `semver.satisfies('2.0.8', range) === true`（或等价：range 主版本为 `2` 且下界 ≤ 2.0.8 ≤ 上界）；<br>3. `'2.0.8'` 与升级前当前版 `'2.0.7'` 的 **major 均为 2**（证明未跨主版本）。 |
+| UT-PROXY-ADDR-05 | `proxy-addr` 声明依赖仅限闭包 `forwarded` / `ipaddr.js` | 前置：读 `packages['node_modules/proxy-addr'].dependencies` 的键集合 `D`。 | 1. `D ⊆ {'forwarded','ipaddr.js'}`；<br>2. 现网期望键恰好为二者（`forwarded`、`ipaddr.js` 均出现）；<br>3. **不**出现闭包外第三方依赖键（如 `axios`、`tar`、`lodash` 等）作为 `proxy-addr` 的 dependencies。 |
+| UT-PROXY-ADDR-06 | 闭包子包版本可读；允许保持或仅在闭包内变动 | 前置：读 `packages['node_modules/forwarded'].version` 与 `packages['node_modules/ipaddr.js'].version`（及 `proxy-addr.dependencies` 上对二者的声明）。 | 1. 两个 `node_modules/*` 条目均存在且 `version` 为非空 semver 字符串；<br>2. `proxy-addr.dependencies.forwarded` / `ipaddr.js` 声明与锁内安装版本相容（精确版本则全等；若 range 则 satisfies）；<br>3. 本行 **PASS 不**要求二者相对升级前必须变更——允许仍为升级前树中的版本（现网常见 `forwarded@0.2.0`、`ipaddr.js@1.9.1`）。 |
+| UT-PROXY-ADDR-07 | 直接依赖面：未直接依赖则不强制写入；若写入则同主版本可装 `2.0.8` | 前置：读 `backend/package.json` 的 `dependencies` / `devDependencies` / `optionalDependencies` 是否含 `proxy-addr`。 | 1. 若**无**直接依赖：三者均无 `proxy-addr` 键 → 本行 PASS（传递依赖仅改 lock 即可）；<br>2. 若**有**直接依赖：其 range 满足 `semver.satisfies('2.0.8', range)` 且 major 仍为 `2`；<br>3. FAIL：为凑绿把 `proxy-addr` 写成跨主版本（如 `^3`）或写死仍锁在 `2.0.7` 且无法安装 `2.0.8` 的 range。 |
+| UT-PROXY-ADDR-08 | 变更面：本项断言只盯 backend 锁文件目标包 | 前置：只读本表测码的读取路径列表（或静态约定：必读 `backend/package-lock.json`，可选 `backend/package.json`）；对照 `frontend/package-lock.json`。 | 1. PASS **不**要求 `frontend/package-lock.json` 中任一包 version 变更；<br>2. PASS **不**要求把月报其它包（如前端 `axios`）升到修补版；<br>3. 测码对前端 lock / 其它 osv 包的读取若存在，仅作「未纳入本项必变集合」的负向断言，不得以其升级为绿。 |
+| UT-PROXY-ADDR-09 | 工作流：不把本项绿条件绑到改 `qa.yml` / 月扫 | 前置：静态读 `.github/workflows/qa.yml`；若存在 `.github/workflows/vulnerability-report.yml` 则同读；对照本表测码文件依赖。 | 1. 本表 PASS **不**要求修改上述工作流文件内容；<br>2. `qa.yml` **不**因本项新增「OSV / osv-scanner 非 0 则 job 失败」步骤（与 E1/依赖升级策略不变量合取；可断言文件中仍无把月报扫描 exit code 作为必失败门禁的新增 step 名）；<br>3. 测码**不**把「改 `vulnerability-report.yml`」列为使 UT-PROXY-ADDR-* 变绿的步骤。 |
+| UT-PROXY-ADDR-10 | 业务源码不在本项必改集合 | 前置：只读测码与本表预期；扫描列表显式排除以「修改 `backend/src/**` 业务文件 / `frontend/src/**`」为 PASS 手段。 | 1. PASS 条件集合 ⊆ {`backend/package-lock.json` 目标包（及闭包内 `forwarded`/`ipaddr.js`）、可选同主版本 `backend/package.json` 的 `proxy-addr` range}；<br>2. **不**要求改 `server-express.js` / `ai-guard.js` 等业务模块文本；<br>3. FAIL：以「必须改业务 IP 解析实现」作为本项唯一通过路径。 |
+
 ---
 
 ## 3. 安全防护与集成测试用例 (Security & Integration)
@@ -2241,6 +2260,19 @@ Prompt 内容来自数据库，不能只依赖客户端 `AI_MAX_INPUT_CHARS` 防
 | IT-APPROX-CACHE-05 | 模型/版本变更后旧条目失效可审计 | 前置：在 modelId=old 下写入近似命中条目；切换 generation 模型或 promptVersion 后，非个性化再请求同题；stub 上游。 | 1. 不得短接旧正文；出现 `approx_cache_invalidated`；<br>2. 新成功路径 `generated_answer` 且可写入新模型元数据条目；<br>3. HTTP 200 时 `cached === false`（首次新模型）。 |
 | SEC-APPROX-CACHE-01 | 客户端不得注入缓存键/分数/跨用户复用开关 | 前置：合法 `study`；body 除合法字段外附加 `approxCacheKey`、`cacheScore`、`hitThreshold`、`sharePersonalized: true`、`victimUserId`、`useVector: true`、`redisKey` 等；对照基线非个性化命中行为；spy 网络/Redis。 | 1. 服务端**忽略**上述字段：命中与否仍由服务端归一化键+门槛+个性化门禁决定；不得因客户端伪造成功读到其它用户个性化答案；<br>2. **零次**外网向量/Redis 因这些字段被触发；<br>3. HTTP 不因附加字段单独 5xx；公开断言不写可复现的「如何伪造键读取他人口答」步骤。 |
 | SEC-APPROX-CACHE-02 | 边界：不要求 TTL/容量/生产开关/向量库 | 前置：只读 backlog S27 范围与本表断言复核。 | 1. PASS **不**要求 Redis/向量库、TTL 到期、容量淘汰、或改生产默认开关策略；<br>2. 本表以 HTTP 状态、`finalize` reason、上游调用次数与响应字段为判据；<br>3. 与 §2.65 UT-APPROX-CACHE-10/11/12 合取。 |
+
+### 3.33 V1 `proxy-addr@2.0.8` 安装树与 express 运行路径回归（`backend/src/tests/proxy-addr-lock-integration.test.js`；可与 §2.66 同文件分区）
+
+对应 **V1** 在已 `npm install`（或 CI 还原）后的安装树与父级运行路径：从 `backend/node_modules` 解析到的 `proxy-addr` 必须是 `2.0.8`；`express` 仍可加载且其依赖解析落到该版本。安全边界：本项不把 OSV 扫描失败接进默认 `qa.yml`，也不以改业务 IP 辅助函数为通过条件。单元锁文件钉死见 §2.66。`it()` 标题须包含下表 ID。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| IT-PROXY-ADDR-01 | `node_modules/proxy-addr` 实装版本为 `2.0.8` | 前置：以 `backend` 为 cwd（或 `createRequire` 指向 `backend/package.json`）；`require('proxy-addr/package.json')`（或 `fs.readFileSync('node_modules/proxy-addr/package.json')`）。 | 1. 读取成功不抛；<br>2. `version === '2.0.8'`；<br>3. 与 §2.66 UT-PROXY-ADDR-01 合取（锁文件与实装一致）。 |
+| IT-PROXY-ADDR-02 | `express` 可加载且解析到同一 `proxy-addr@2.0.8` | 前置：`require('express')`；再对 `require.resolve('proxy-addr', { paths: [require.resolve('express')] })` 读其旁路 `package.json`（或等价：从 express 安装目录向上解析 `node_modules/proxy-addr`）。 | 1. `express` 导出为函数/对象且可调用（不抛）；<br>2. 解析到的 `proxy-addr` `version === '2.0.8'`；<br>3. 证明父级运行时传递依赖已落到修补版，而非残留 2.0.7。 |
+| IT-PROXY-ADDR-03 | 闭包实装：`forwarded` / `ipaddr.js` 可从 `proxy-addr` 解析 | 前置：自 `proxy-addr` 的 resolve paths 分别 `require.resolve('forwarded')`、`require.resolve('ipaddr.js')` 并读各自 `package.json`。 | 1. 二者均可 resolve；<br>2. `version` 均为非空 semver；<br>3. 与锁内 `packages['node_modules/forwarded']` / `ipaddr.js` 的 `version` 全等（安装树未漂移）。 |
+| IT-PROXY-ADDR-04 | 门禁脚本路径仍引用既有 `qa-report`（本项后可跑） | 前置：静态确认 `scripts/qa-report.sh` 存在且可执行位或 shebang 可读；本行**不**强制在单测里跑全量 qa-report（耗时），但契约要求实现阶段执行 `./scripts/qa-report.sh` 退出码 0。 | 1. `scripts/qa-report.sh` 文件存在；<br>2. 测码注释写明：实现/合入前须人工或日修跑通该脚本，本 `it` 只做存在性与「非本项删除该脚本」守护；<br>3. FAIL：删除或清空 `qa-report.sh` 仍称 V1 完成。 |
+| SEC-PROXY-ADDR-01 | 默认 QA 门禁不因本项改为「OSV 失败即红」 | 前置：静态读 `.github/workflows/qa.yml` 全文（steps/run 脚本）。 | 1. 无新增 step 将 `osv-scanner` / `vulnerability-report` 非 0 退出码设为 `qa.yml` job 必失败条件；<br>2. 与 UT-PROXY-ADDR-09 / E1 不变量合取；<br>3. 本行允许月报工作流独立存在，但**不**要求本项去改它。 |
+| SEC-PROXY-ADDR-02 | 边界：不以改业务 IP 解析或扩大升级面为 PASS | 前置：对照 backlog V1 与 §2.66；复核本表 IT/SEC 断言集合。 | 1. PASS **不**要求修改 `getIpFromRequest` / `server-express.js` 业务逻辑；<br>2. PASS **不**要求升级闭包外的包，也不要求门禁失败后改去升月报其它包；<br>3. 判据限于实装版本、express 解析路径、闭包 resolve 与工作流不变量。 |
 
 ---
 

@@ -146,7 +146,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S25 | fix | user | auto | done | 40 |  | generate 首次结构化解析失败时同请求再试一次上游 |
 | S26 | feat | scan | auto | done | 130 | high | D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引） |
 | S27 | feat | scan | auto | waiting_ack | 140 | high | D4 子项：解析近似缓存仅覆盖非个性化请求，命中门槛与失效边界可测 |
-| V1 | fix | osv | auto | todo | 150 | high | 升级 backend/package-lock.json 的 proxy-addr 2.0.7→2.0.8；最高 CVSS 9.1；运行时传递依赖；父级 node_modules/express；闭包允许跟着动 forwarded、ipaddr.js；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一 |
+| V1 | fix | osv | auto | waiting_ack | 150 | high | 升级 backend/package-lock.json 的 proxy-addr 2.0.7→2.0.8；最高 CVSS 9.1；运行时传递依赖；父级 node_modules/express；闭包允许跟着动 forwarded、ipaddr.js；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一 |
 
 
 ---
@@ -653,3 +653,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-04 | E152 旁路待手合：只加单测，把前后端历史 Lines 各补到 ≥80%（不改 E15/E16 门禁）（risk=high Draft） |
 | 2026-12-04 | E18 待确认：真实全栈冒烟改为手动 / 部署前触发（smoke.yml），不接入默认质量门禁；deploy.yml 变更 risk=high，等待人工确认（waiting_ack） |
 | 2026-12-05 | S27 旁路待手合：D4 子项：解析近似缓存仅覆盖非个性化请求，命中门槛与失效边界可测（risk=high Draft） |
+| 2026-12-06 | V1 旁路待手合：升级 backend/package-lock.json 的 proxy-addr 2.0.7→2.0.8；最高 CVSS 9.1；运行时传递依赖；父级 node_modules/express；闭包允许跟着动 forwarded、ipaddr.js；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一（risk=high Draft） |
