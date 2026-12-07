@@ -116,10 +116,10 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | E12 | feat | gate | auto | done |  |  | PR 使用与 E11 同一套提交说明校验 |
 | E13 | feat | gate | auto | done |  |  | pre-commit 拦截暂存区硬编码口令、密钥、私钥与连接串 |
 | E14 | feat | gate | auto | done |  |  | qa-report 采集覆盖率写报告（多指标展示；硬口径 Lines；不因比例失败） |
-| E15 | feat | gate | auto | waiting_ack | 10 | high | 历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151） |
+| E15 | feat | gate | auto | done | 10 | high | 历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151） |
 | E151 | feat | gate | auto | done | 5 | low | 补前端单测把行覆盖率抬到 ≥60%，为 E15 开闸铺路（只加测、不改门禁脚本） |
-| E16 | feat | gate | auto | waiting_ack | 20 | high | PR 新增可执行行行覆盖率低于 80% 则 CI 失败（不补已有代码存量） |
-| E152 | feat | gate | auto | waiting_ack | 30 | high | 只加单测，把前后端历史 Lines 各补到 ≥80%（不改 E15/E16 门禁） |
+| E16 | feat | gate | auto | done | 20 | high | PR 新增可执行行行覆盖率低于 80% 则 CI 失败（不补已有代码存量） |
+| E152 | feat | gate | auto | done | 30 | high | 只加单测，把前后端历史 Lines 各补到 ≥80%（不改 E15/E16 门禁） |
 | E17 | feat | gate | auto | done |  |  | 部署文档 §3 环境变量名与代码及 .env.example 不一致则单测失败 |
 | E18 | feat | test | manual | done |  | high | 真实全栈冒烟：仅手动或部署前经 smoke.yml 触发，不接入默认 qa-report / pre-commit / qa.yml；发布流程接线（deploy.yml）与探活已确认 |
 | S12 | fix | scan | auto | done |  |  | 无 Redis 时 middleware 内存 nonce 按 TTL 过期淘汰 |
@@ -685,3 +685,6 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-06 | S27 完成：D4 子项非个性化近似缓存已合入 main；E18 完成：真实全栈冒烟与 deploy 接线/探活已确认 |
 | 2026-12-06 | 周扫描：新增 auto S28（AI 请求页头）、S29（security-ai-guard 对齐 S15/S19/S21/S27）、S30（AI_APPROX_CACHE_ENABLED 三方一致）；manual S32（生产开近似缓存）；待决 S31（封禁冷却键按 IP）；无逾期待决迁移；V1 保持 auto+todo |
 | 2026-12-07 | V1 完成：升级 backend/package-lock.json 的 proxy-addr 2.0.7→2.0.8（PR #120 已合入；关闭重复 Draft #128/#130；日修 cron 增加 close-queue-from-merged-prs 防旁支漏销账） |
+| 2026-12-07 | E152 完成：只加单测，把前后端历史 Lines 各补到 ≥80%（不改 E15/E16 门禁）（PR #125 已合入） |
+| 2026-12-07 | E16 完成：PR 新增可执行行行覆盖率低于 80% 则 CI 失败（不补已有代码存量）（PR #124 已合入） |
+| 2026-12-07 | E15 完成：历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151）（PR #121 已合入） |
