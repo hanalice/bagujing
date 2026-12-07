@@ -116,10 +116,10 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | E12 | feat | gate | auto | done |  |  | PR 使用与 E11 同一套提交说明校验 |
 | E13 | feat | gate | auto | done |  |  | pre-commit 拦截暂存区硬编码口令、密钥、私钥与连接串 |
 | E14 | feat | gate | auto | done |  |  | qa-report 采集覆盖率写报告（多指标展示；硬口径 Lines；不因比例失败） |
-| E15 | feat | gate | auto | waiting_ack | 10 | high | 历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151） |
+| E15 | feat | gate | auto | done | 10 | high | 历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151） |
 | E151 | feat | gate | auto | done | 5 | low | 补前端单测把行覆盖率抬到 ≥60%，为 E15 开闸铺路（只加测、不改门禁脚本） |
-| E16 | feat | gate | auto | waiting_ack | 20 | high | PR 新增可执行行行覆盖率低于 80% 则 CI 失败（不补已有代码存量） |
-| E152 | feat | gate | auto | waiting_ack | 30 | high | 只加单测，把前后端历史 Lines 各补到 ≥80%（不改 E15/E16 门禁） |
+| E16 | feat | gate | auto | done | 20 | high | PR 新增可执行行行覆盖率低于 80% 则 CI 失败（不补已有代码存量） |
+| E152 | feat | gate | auto | done | 30 | high | 只加单测，把前后端历史 Lines 各补到 ≥80%（不改 E15/E16 门禁） |
 | E17 | feat | gate | auto | done |  |  | 部署文档 §3 环境变量名与代码及 .env.example 不一致则单测失败 |
 | E18 | feat | test | manual | done |  | high | 真实全栈冒烟：仅手动或部署前经 smoke.yml 触发，不接入默认 qa-report / pre-commit / qa.yml；发布流程接线（deploy.yml）与探活已确认 |
 | S12 | fix | scan | auto | done |  |  | 无 Redis 时 middleware 内存 nonce 按 TTL 过期淘汰 |
@@ -148,10 +148,11 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S26 | feat | scan | auto | done | 130 | high | D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引） |
 | S27 | feat | scan | auto | done | 140 | high | D4 子项：解析近似缓存仅覆盖非个性化请求，命中门槛与失效边界可测 |
 | V1 | fix | osv | auto | done | 150 | high | 升级 backend/package-lock.json 的 proxy-addr 2.0.7→2.0.8；最高 CVSS 9.1；运行时传递依赖；父级 node_modules/express；闭包允许跟着动 forwarded、ipaddr.js；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一 |
-| S28 | feat | scan | auto | todo | 160 | high | 助教/解析 AI 请求附带 X-Page-Path 与 X-Page-Title（对齐 S19 residual） |
+| S28 | feat | scan | auto | waiting_ack | 160 | high | 助教/解析 AI 请求附带 X-Page-Path 与 X-Page-Title（对齐 S19 residual） |
 | S29 | fix | scan | auto | todo | 170 | low | 对齐 security-ai-guard.md：latency 分档、页头审计、S15 部分风控、近似缓存默认关 |
 | S30 | fix | scan | auto | todo | 180 | high | 三方对齐 AI_APPROX_CACHE_ENABLED：.env.example + 部署文档 §3 + 白皮书一句（默认 false） |
 | S32 | feat | scan | manual | todo | 190 | high | 生产打开 AI_APPROX_CACHE_ENABLED（运维，禁止改代码默认 false） |
+| V2 | fix | osv | auto | todo | 200 | high | 升级 frontend/package-lock.json 的 axios 1.13.4→1.20.0；最高 CVSS 8.7；运行时直接依赖；父级 frontend；闭包允许跟着动 asynckit、call-bind-apply-helpers、combined-stream、delayed-stream、dunder-proto、es-define-property、es-errors、es-object-atoms、es-set-tostringtag、follow-redirects、form-data、function-bind、get-intrinsic、get-proto、gopd、has-symbols、has-tostringtag、hasown、math-intrinsics、mime-db、mime-types、proxy-from-env；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一 |
 
 
 ---
@@ -588,6 +589,12 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 - **不做**：改仓库代码默认值或 `?? 'false'` 类解析；把该开关写进强制 CI；改 S27 命中契约。
 - **residual**：未开开关的环境行为与现网一致（近似缓存不命中）。
 
+### V2
+
+- **做**：只把 `frontend/package-lock.json` 里的 `axios` 升到 `1.20.0`（当前 `1.13.4`）。若它是直接依赖，只把对应 `package.json` 的范围调到仍属于同一主版本、且装得下 `1.20.0`。子依赖仅限升级前依赖树：asynckit、call-bind-apply-helpers、combined-stream、delayed-stream、dunder-proto、es-define-property、es-errors、es-object-atoms、es-set-tostringtag、follow-redirects、form-data、function-bind、get-intrinsic、get-proto、gopd、has-symbols、has-tostringtag、hasown、math-intrinsics、mime-db、mime-types、proxy-from-env。跑 `./scripts/qa-report.sh`。
+- **不做**：不改业务代码，不跨主版本，不改 `qa.yml` 和月扫工作流，不升级闭包之外的包，不把月报其它包一并升掉。
+- **residual**：父级范围装不进的公告留在月报。本项门禁失败不改去升别的包。
+
 ## 修订记录
 
 
@@ -685,3 +692,8 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-06 | S27 完成：D4 子项非个性化近似缓存已合入 main；E18 完成：真实全栈冒烟与 deploy 接线/探活已确认 |
 | 2026-12-06 | 周扫描：新增 auto S28（AI 请求页头）、S29（security-ai-guard 对齐 S15/S19/S21/S27）、S30（AI_APPROX_CACHE_ENABLED 三方一致）；manual S32（生产开近似缓存）；待决 S31（封禁冷却键按 IP）；无逾期待决迁移；V1 保持 auto+todo |
 | 2026-12-07 | V1 完成：升级 backend/package-lock.json 的 proxy-addr 2.0.7→2.0.8（PR #120 已合入；关闭重复 Draft #128/#130；日修 cron 增加 close-queue-from-merged-prs 防旁支漏销账） |
+| 2026-12-07 | E152 完成：只加单测，把前后端历史 Lines 各补到 ≥80%（不改 E15/E16 门禁）（PR #125 已合入） |
+| 2026-12-07 | E16 完成：PR 新增可执行行行覆盖率低于 80% 则 CI 失败（不补已有代码存量）（PR #124 已合入） |
+| 2026-12-07 | E15 完成：历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151）（PR #121 已合入） |
+| 2026-12-07 | 分拣漏洞月报 0e0de3a30348e25c042645da5fed852319ed0ead：入队 V2 axios 1.13.4→1.20.0（frontend/package-lock.json） |
+| 2026-12-07 | S28 旁路待手合：助教/解析 AI 请求附带 X-Page-Path 与 X-Page-Title（对齐 S19 residual）（risk=high Draft） |
