@@ -12,7 +12,7 @@
 
 选任务前由 `scripts/automation/merge-remote-prs.sh` 单独处理远端 PR：`chore/weekly-scan-<日期>` 可合并则直接合入（不卡 qa）。`auto-fix/*` / `auto-feat/*`：**仅 Ready ∧ `risk=low`** 且恰好一条、远端 `qa` 已通过时自动合入；`risk=high`（缺省/未填视同 high）只开 Draft/旁路，**永不自动合**，也不占「已有 Ready low → 拒开新日修」的自动槽。多于一条 Ready low 时一条都不合。只有 `docs/backlog.md` 冲突时，按「done/split 胜出 waiting_ack/todo、修订记录『ID 完成』可把 todo/waiting_ack 收回为 done、同一 ID 只留一行」自动收回。其它文件冲突则本次不新开任务。
 
-远端 PR 处理之后，由 `scripts/automation/prune-merged-branches.sh` 单独删除已合进 `origin/main` 的本地 `auto-fix/*`、`auto-feat/*`、`chore/weekly-scan-<日期>` 分支。未合并的留下。
+远端 PR 处理之后，由 `scripts/automation/prune-merged-branches.sh` 单独删除已合进 `origin/main` 的本地 `auto-fix/*`、`auto-feat/*`、`chore/weekly-scan-<日期>` 分支。未合并的留下。随后 `close-queue-from-merged-prs.sh` 扫描近期已合 PR：分支 `auto-*`、标题 `[ID]`，或 osv 旁支按任务列包名匹配，给仍为 `todo`/`waiting_ack` 的项写「ID 完成」并改 `done`，避免旁支修好后日修重复领取。
 
 **分级**（能不能无人做）
 
@@ -147,7 +147,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S25 | fix | user | auto | done | 40 |  | generate 首次结构化解析失败时同请求再试一次上游 |
 | S26 | feat | scan | auto | done | 130 | high | D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引） |
 | S27 | feat | scan | auto | done | 140 | high | D4 子项：解析近似缓存仅覆盖非个性化请求，命中门槛与失效边界可测 |
-| V1 | fix | osv | auto | todo | 150 | high | 升级 backend/package-lock.json 的 proxy-addr 2.0.7→2.0.8；最高 CVSS 9.1；运行时传递依赖；父级 node_modules/express；闭包允许跟着动 forwarded、ipaddr.js；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一 |
+| V1 | fix | osv | auto | done | 150 | high | 升级 backend/package-lock.json 的 proxy-addr 2.0.7→2.0.8；最高 CVSS 9.1；运行时传递依赖；父级 node_modules/express；闭包允许跟着动 forwarded、ipaddr.js；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一 |
 | S28 | feat | scan | auto | todo | 160 | high | 助教/解析 AI 请求附带 X-Page-Path 与 X-Page-Title（对齐 S19 residual） |
 | S29 | fix | scan | auto | todo | 170 | low | 对齐 security-ai-guard.md：latency 分档、页头审计、S15 部分风控、近似缓存默认关 |
 | S30 | fix | scan | auto | todo | 180 | high | 三方对齐 AI_APPROX_CACHE_ENABLED：.env.example + 部署文档 §3 + 白皮书一句（默认 false） |
@@ -684,3 +684,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-05 | S27 旁路待手合：D4 子项：解析近似缓存仅覆盖非个性化请求，命中门槛与失效边界可测（risk=high Draft） |
 | 2026-12-06 | S27 完成：D4 子项非个性化近似缓存已合入 main；E18 完成：真实全栈冒烟与 deploy 接线/探活已确认 |
 | 2026-12-06 | 周扫描：新增 auto S28（AI 请求页头）、S29（security-ai-guard 对齐 S15/S19/S21/S27）、S30（AI_APPROX_CACHE_ENABLED 三方一致）；manual S32（生产开近似缓存）；待决 S31（封禁冷却键按 IP）；无逾期待决迁移；V1 保持 auto+todo |
+| 2026-12-07 | V1 完成：升级 backend/package-lock.json 的 proxy-addr 2.0.7→2.0.8（PR #120 已合入；关闭重复 Draft #128/#130；日修 cron 增加 close-queue-from-merged-prs 防旁支漏销账） |

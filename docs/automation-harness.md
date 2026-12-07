@@ -20,7 +20,7 @@
 
 | 环 | 脚本 | 作用 |
 | --- | --- | --- |
-| 合 PR / 清分支 | `merge-remote-prs.sh`、`prune-merged-branches.sh` | 日修前消化已绿 PR，避免「有 PR 就不新开」卡死 |
+| 合 PR / 清分支 | `merge-remote-prs.sh`、`prune-merged-branches.sh`、`close-queue-from-merged-prs.sh` | 日修前消化已绿 PR；按已合 PR（含旁支）销账 todo/waiting_ack，避免重复领取 |
 | 拆条 | `split-item.sh` | `assist`/`manual` 不能直接进日修时：拆 1 + 评 A/B，**双评 2/2** 才写成 `auto` |
 | 流程飞轮 | `process-decide-cron.sh` → `process-decide.js` | 读 `logs/automation-runs.ndjson`，重复失败才改 `process-backlog.md` |
 | 人工触达 | `lib/notify-email.sh` | 空队列、脏工作区、fetch/鉴权失败、拆条否决、门禁/审核反复失败等发邮件，避免静默 |
@@ -31,6 +31,9 @@
 fetch → main 快进
   → 合并远端日修/周扫 PR（合不了则今日停，并记原因/可发信）
   → 删已合并本地分支
+  → 按已合 PR 销账（旁支/手合 Draft →「ID 完成」+ done）
+  → reconcile 收回队列表
+  → 漏洞月报分拣至多 1 条
   → 若无 auto+todo 且有 assist|manual+todo：split-item --yes（每天最多 1 条，只 commit）
   → daily-fix --yes --push（复用拆条分支 → 改名 auto-* → 一个 PR）
   → 若拆成功但日修失败：兜底仍推 auto-* PR，避免 empty_queue 死循环
@@ -288,3 +291,4 @@ flowchart TD
 | 2026-12-01 | 缺口 #12 的挑包、闭包、回滚与邮件见 `dependency-upgrade-strategy.md`；分拣脚本尚未接入 |
 | 2026-12-01 | 缺口 #12 接入 `pick-vulnerability-upgrade.sh`：日修 cron 收回队列表之后入队至多 1 条 |
 | 2026-12-01 | PR 正文的 Test plan 由 `qa.yml` 检查：空勾失败。日修、周扫、拆条、月报只在检查跑完后写 `- [x]` |
+| 2026-12-07 | 接入 `close-queue-from-merged-prs.sh`：旁支/手合 Draft 合入后按 PR 销账，避免如 V1/#120 漏写完成记录导致重复日修 |
