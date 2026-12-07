@@ -152,6 +152,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S29 | fix | scan | auto | todo | 170 | low | 对齐 security-ai-guard.md：latency 分档、页头审计、S15 部分风控、近似缓存默认关 |
 | S30 | fix | scan | auto | todo | 180 | high | 三方对齐 AI_APPROX_CACHE_ENABLED：.env.example + 部署文档 §3 + 白皮书一句（默认 false） |
 | S32 | feat | scan | manual | todo | 190 | high | 生产打开 AI_APPROX_CACHE_ENABLED（运维，禁止改代码默认 false） |
+| V2 | fix | osv | auto | todo | 200 | high | 升级 frontend/package-lock.json 的 axios 1.13.4→1.20.0；最高 CVSS 8.7；运行时直接依赖；父级 frontend；闭包允许跟着动 asynckit、call-bind-apply-helpers、combined-stream、delayed-stream、dunder-proto、es-define-property、es-errors、es-object-atoms、es-set-tostringtag、follow-redirects、form-data、function-bind、get-intrinsic、get-proto、gopd、has-symbols、has-tostringtag、hasown、math-intrinsics、mime-db、mime-types、proxy-from-env；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一 |
 
 
 ---
@@ -588,6 +589,12 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 - **不做**：改仓库代码默认值或 `?? 'false'` 类解析；把该开关写进强制 CI；改 S27 命中契约。
 - **residual**：未开开关的环境行为与现网一致（近似缓存不命中）。
 
+### V2
+
+- **做**：只把 `frontend/package-lock.json` 里的 `axios` 升到 `1.20.0`（当前 `1.13.4`）。若它是直接依赖，只把对应 `package.json` 的范围调到仍属于同一主版本、且装得下 `1.20.0`。子依赖仅限升级前依赖树：asynckit、call-bind-apply-helpers、combined-stream、delayed-stream、dunder-proto、es-define-property、es-errors、es-object-atoms、es-set-tostringtag、follow-redirects、form-data、function-bind、get-intrinsic、get-proto、gopd、has-symbols、has-tostringtag、hasown、math-intrinsics、mime-db、mime-types、proxy-from-env。跑 `./scripts/qa-report.sh`。
+- **不做**：不改业务代码，不跨主版本，不改 `qa.yml` 和月扫工作流，不升级闭包之外的包，不把月报其它包一并升掉。
+- **residual**：父级范围装不进的公告留在月报。本项门禁失败不改去升别的包。
+
 ## 修订记录
 
 
@@ -688,3 +695,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-07 | E152 完成：只加单测，把前后端历史 Lines 各补到 ≥80%（不改 E15/E16 门禁）（PR #125 已合入） |
 | 2026-12-07 | E16 完成：PR 新增可执行行行覆盖率低于 80% 则 CI 失败（不补已有代码存量）（PR #124 已合入） |
 | 2026-12-07 | E15 完成：历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151）（PR #121 已合入） |
+| 2026-12-07 | 分拣漏洞月报 0e0de3a30348e25c042645da5fed852319ed0ead：入队 V2 axios 1.13.4→1.20.0（frontend/package-lock.json） |
