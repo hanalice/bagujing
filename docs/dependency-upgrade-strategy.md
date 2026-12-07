@@ -10,6 +10,7 @@
 - 分支 `chore/vulnerability-report` 由人合并。`merge-remote-prs.sh` 不自动合这条分支，合并前不在这条 PR 里升级依赖。
 - 公告清单留在月报里。队列表同时最多 **1** 条来源为 `osv` 的 `todo` 或 `waiting_ack`。
 - 与 `docs/backlog.md` 的 E1 一致：不把 OSV 接进 `qa.yml`，扫描器不写队列。
+- 若人以旁支（非 `auto-fix/v*`）合入升级，日修 cron 会跑 [`close-queue-from-merged-prs.sh`](../scripts/automation/close-queue-from-merged-prs.sh)：按任务列包名匹配已合 PR 标题后写「ID 完成」并改 `done`。旁支标题请带上包名与目标版本（如 `proxy-addr` / `2.0.8`），或在标题写 `[V1]`。
 
 ## 2. 一条日修修什么
 

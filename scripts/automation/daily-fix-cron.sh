@@ -71,6 +71,12 @@ fi
 # shellcheck source=lib/backlog-queue.sh
 source "$PROJECT_ROOT/scripts/automation/lib/backlog-queue.sh"
 
+# 旁支 / 手合 Draft 已进 main 但队列表未销账时，先按已合 PR 写「ID 完成」并改 done。
+# gh 偶发失败不挡日修：本次跳过销账，仍靠人补「ID 完成」或次日重试。
+if ! "$PROJECT_ROOT/scripts/automation/close-queue-from-merged-prs.sh" --commit; then
+  echo "⚠️ 按已合 PR 销账失败（多半是 gh），本次跳过，继续 reconcile / 日修。"
+fi
+
 # 上一轮人工合并可能把已完成项写回 todo。先收回队列表，再选新任务。
 if ! "$PROJECT_ROOT/scripts/automation/reconcile-backlog.sh" --commit; then
   echo "队列表收回失败，本次不新开日修。"
