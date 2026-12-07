@@ -47,6 +47,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 
 | ID  | 提出日 | 角色 | 问题 | 推荐 |
 | --- | --- | --- | --- | --- |
+| S31 | 2026-12-06 | Security | 无效 client token 达阈值后的冷却封禁键：按 IP，还是按 clientId+IP？（裸 clientId 会误伤共享的 web 客户端） | 按 IP 冷却；达阈计数仍按 clientId 聚合 |
 
 ---
 
@@ -120,7 +121,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | E16 | feat | gate | auto | waiting_ack | 20 | high | PR 新增可执行行行覆盖率低于 80% 则 CI 失败（不补已有代码存量） |
 | E152 | feat | gate | auto | waiting_ack | 30 | high | 只加单测，把前后端历史 Lines 各补到 ≥80%（不改 E15/E16 门禁） |
 | E17 | feat | gate | auto | done |  |  | 部署文档 §3 环境变量名与代码及 .env.example 不一致则单测失败 |
-| E18 | feat | test | manual | waiting_ack |  | high | 真实全栈冒烟：仅手动或部署前经 smoke.yml 触发，不接入默认 qa-report / pre-commit / qa.yml；发布流程接线（deploy.yml）与探活待人确认 |
+| E18 | feat | test | manual | done |  | high | 真实全栈冒烟：仅手动或部署前经 smoke.yml 触发，不接入默认 qa-report / pre-commit / qa.yml；发布流程接线（deploy.yml）与探活已确认 |
 | S12 | fix | scan | auto | done |  |  | 无 Redis 时 middleware 内存 nonce 按 TTL 过期淘汰 |
 | S13 | feat | scan | auto | done |  |  | 有 Redis 时日配额预扣/回补走 Redis，否则内存 Map |
 | S14 | fix | scan | auto | done | 10 |  | 对齐 security-ai-guard.md：去掉「月配额」已落地暗示，只写日配额 |
@@ -145,8 +146,12 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S23 | fix | user | auto | done | 20 |  | 登录与注册支持 Tab 焦点与 Enter 提交 |
 | S25 | fix | user | auto | done | 40 |  | generate 首次结构化解析失败时同请求再试一次上游 |
 | S26 | feat | scan | auto | done | 130 | high | D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引） |
-| S27 | feat | scan | auto | waiting_ack | 140 | high | D4 子项：解析近似缓存仅覆盖非个性化请求，命中门槛与失效边界可测 |
+| S27 | feat | scan | auto | done | 140 | high | D4 子项：解析近似缓存仅覆盖非个性化请求，命中门槛与失效边界可测 |
 | V1 | fix | osv | auto | todo | 150 | high | 升级 backend/package-lock.json 的 proxy-addr 2.0.7→2.0.8；最高 CVSS 9.1；运行时传递依赖；父级 node_modules/express；闭包允许跟着动 forwarded、ipaddr.js；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一 |
+| S28 | feat | scan | auto | todo | 160 | high | 助教/解析 AI 请求附带 X-Page-Path 与 X-Page-Title（对齐 S19 residual） |
+| S29 | fix | scan | auto | todo | 170 | low | 对齐 security-ai-guard.md：latency 分档、页头审计、S15 部分风控、近似缓存默认关 |
+| S30 | fix | scan | auto | todo | 180 | high | 三方对齐 AI_APPROX_CACHE_ENABLED：.env.example + 部署文档 §3 + 白皮书一句（默认 false） |
+| S32 | feat | scan | manual | todo | 190 | high | 生产打开 AI_APPROX_CACHE_ENABLED（运维，禁止改代码默认 false） |
 
 
 ---
@@ -559,6 +564,30 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 - **不做**：不改业务代码，不跨主版本，不改 `qa.yml` 和月扫工作流，不升级闭包之外的包，不把月报其它包一并升掉。
 - **residual**：父级范围装不进的公告留在月报。本项门禁失败不改去升别的包。
 
+### S28
+
+- **做**：受保护 AI 路径（`POST /api/chat`、`POST /api/problems/:id/answer/generate`）在发出请求时附带 `X-Page-Path` 与 `X-Page-Title`。注入点覆盖 `getHeaders`（axios 解析生成与 `AiAssistant.vue` 的 chat `fetch` 共用）。`X-Page-Path` 取当前路由 path（无 Vue Router 时回退 `location.pathname`）；`X-Page-Title` 取 `document.title`（可截断到既有输入上限风格的短上限）。非 AI 路径不强制附带。单测 `it()` 标题含用例 ID：AI 路径请求头含上述两头且 path 与当前路由一致；非 AI 路径不因本项被强制加上这两头；既有 HMAC 六头与 B33/S7 用例不破。可同步 `docs/test_cases.md`。
+- **不做**：改后端 `actionName` 生成规则；把页头当鉴权凭据；强制客户端发 `X-User-Id`；改 S9 登录态忽略伪造 `x-user-id`；改 CORS 名单（S19 已放行）；改验签默认值。
+- **residual**：后端未收到页头时 `page_path` 仍回退 API `req.path`（S19）。服务端 `actionName` 仍按路由写死。
+
+### S29
+
+- **做**：只改 `docs/security-ai-guard.md`（及锁文档的只读单测，风格对齐 S8/S11/S14）：①§7 / 指标：写明 `getMetrics` 已导出 `ai_guard_latency_bucket` 四档（对齐 **S21**），既有计数器名不改。②审计/CORS：写明客户端可发 `X-Page-Path` / `X-Page-Title`，Guard 写入审计 `pagePath`/`pageTitle`；未发时回退 API path；CORS 已放行这三头（对齐 **S19**；前端是否已发头见 **S28**，本项不要求改前端）。③风控：如实写 **S15**——无效 `x-client-token` 按 `clientId` 聚合达阈后对该失败路径返回 403 / `client_token_bruteforce`；**不得**把文末「自动封禁与冷却」整项标成已完成。④近似缓存：写明 `answer/generate` 存在非个性化近似缓存代码路径，由 `AI_APPROX_CACHE_ENABLED` 控制且代码默认未开启（`false`/未设）；命中/失效审计 reason 点名即可；**不得**写成默认已开启或跨用户个性化复用。公开文档不写利用步骤。
+- **不做**：改任何运行时代码或默认值；打开生产近似缓存（**S32**）；实现完整自动封禁/冷却（待决 **S31**）；实现用户/角色配额；抢做 **S30** 的 `.env.example` / 部署 §3 键补齐（本项白皮书可点名变量，三方一致由 S30 收口）。
+- **residual**：WAF、成本告警、审计报表、用户/角色/月配额仍未完成。完整封禁键策略见 S31。
+
+### S30
+
+- **做**：把 `AI_APPROX_CACHE_ENABLED` 纳入 E17 三方一致：①`backend/.env.example` 增加该键，注释写明未设或非 `true`/`1` 时关闭（与 `isApproxCacheEnabled` 一致）；②`docs/deployment-and-operations.md` §3 表增加同名行，说明默认关闭、生产是否打开属运维；③`docs/security-ai-guard.md` 若尚未在 S29 写明则补一句同一默认语义。单测：E17 风格锁三方均出现该键名；既有 `AI_REQUIRE_SIGNED_HEADERS` 等行不破。不改 `isApproxCacheEnabled` 的默认返回值。
+- **不做**：把代码默认改成 `true`；改近似缓存命中/个性化/模型版本契约（S27）；改 `qa.yml`；要求生产必须打开。
+- **residual**：生产是否打开见 **S32**（manual）。TTL/容量策略仍属后续，不塞进本项。
+
+### S32
+
+- **做**：在已部署环境用进程环境变量将 `AI_APPROX_CACHE_ENABLED` 设为 `true`（PM2/宿主 env），重启后生效；代码与仓库默认保持关闭。可在运维文档补一句路径级操作，不把「必须开启」写进代码默认。
+- **不做**：改仓库代码默认值或 `?? 'false'` 类解析；把该开关写进强制 CI；改 S27 命中契约。
+- **residual**：未开开关的环境行为与现网一致（近似缓存不命中）。
+
 ## 修订记录
 
 
@@ -653,3 +682,5 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-04 | E152 旁路待手合：只加单测，把前后端历史 Lines 各补到 ≥80%（不改 E15/E16 门禁）（risk=high Draft） |
 | 2026-12-04 | E18 待确认：真实全栈冒烟改为手动 / 部署前触发（smoke.yml），不接入默认质量门禁；deploy.yml 变更 risk=high，等待人工确认（waiting_ack） |
 | 2026-12-05 | S27 旁路待手合：D4 子项：解析近似缓存仅覆盖非个性化请求，命中门槛与失效边界可测（risk=high Draft） |
+| 2026-12-06 | S27 完成：D4 子项非个性化近似缓存已合入 main；E18 完成：真实全栈冒烟与 deploy 接线/探活已确认 |
+| 2026-12-06 | 周扫描：新增 auto S28（AI 请求页头）、S29（security-ai-guard 对齐 S15/S19/S21/S27）、S30（AI_APPROX_CACHE_ENABLED 三方一致）；manual S32（生产开近似缓存）；待决 S31（封禁冷却键按 IP）；无逾期待决迁移；V1 保持 auto+todo |
