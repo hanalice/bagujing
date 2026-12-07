@@ -147,7 +147,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S25 | fix | user | auto | done | 40 |  | generate 首次结构化解析失败时同请求再试一次上游 |
 | S26 | feat | scan | auto | done | 130 | high | D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引） |
 | S27 | feat | scan | auto | done | 140 | high | D4 子项：解析近似缓存仅覆盖非个性化请求，命中门槛与失效边界可测 |
-| V1 | fix | osv | auto | todo | 150 | high | 升级 backend/package-lock.json 的 proxy-addr 2.0.7→2.0.8；最高 CVSS 9.1；运行时传递依赖；父级 node_modules/express；闭包允许跟着动 forwarded、ipaddr.js；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一 |
+| V1 | fix | osv | auto | waiting_ack | 150 | high | 升级 backend/package-lock.json 的 proxy-addr 2.0.7→2.0.8；最高 CVSS 9.1；运行时传递依赖；父级 node_modules/express；闭包允许跟着动 forwarded、ipaddr.js；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一 |
 | S28 | feat | scan | auto | todo | 160 | high | 助教/解析 AI 请求附带 X-Page-Path 与 X-Page-Title（对齐 S19 residual） |
 | S29 | fix | scan | auto | todo | 170 | low | 对齐 security-ai-guard.md：latency 分档、页头审计、S15 部分风控、近似缓存默认关 |
 | S30 | fix | scan | auto | todo | 180 | high | 三方对齐 AI_APPROX_CACHE_ENABLED：.env.example + 部署文档 §3 + 白皮书一句（默认 false） |
@@ -684,3 +684,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-05 | S27 旁路待手合：D4 子项：解析近似缓存仅覆盖非个性化请求，命中门槛与失效边界可测（risk=high Draft） |
 | 2026-12-06 | S27 完成：D4 子项非个性化近似缓存已合入 main；E18 完成：真实全栈冒烟与 deploy 接线/探活已确认 |
 | 2026-12-06 | 周扫描：新增 auto S28（AI 请求页头）、S29（security-ai-guard 对齐 S15/S19/S21/S27）、S30（AI_APPROX_CACHE_ENABLED 三方一致）；manual S32（生产开近似缓存）；待决 S31（封禁冷却键按 IP）；无逾期待决迁移；V1 保持 auto+todo |
+| 2026-12-07 | V1 旁路待手合：升级 backend/package-lock.json 的 proxy-addr 2.0.7→2.0.8；最高 CVSS 9.1；运行时传递依赖；父级 node_modules/express；闭包允许跟着动 forwarded、ipaddr.js；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一（risk=high Draft） |
