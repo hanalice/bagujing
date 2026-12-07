@@ -8,6 +8,16 @@ type RequestMeta = {
   requestId: string;
 };
 
+/** X-Page-Title 短上限（对齐输入截断风格，短于 CHAT_INPUT_MAX_CHARS）。 */
+export const PAGE_TITLE_HEADER_MAX_CHARS = 200;
+
+/** 测试钩子：覆盖页标题截断上限；传 undefined 恢复默认。 */
+let pageTitleHeaderMaxCharsOverride: number | undefined;
+
+export function setPageTitleHeaderMaxCharsForTests(max: number | undefined) {
+  pageTitleHeaderMaxCharsOverride = max;
+}
+
 export const createRequestId = () => {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -20,7 +30,50 @@ export const createRequestId = () => {
 };
 
 /**
- * 组装统一鉴权与追踪头；受保护 AI 路径无论是否已登录都注入 HMAC 六头。
+ * 读取当前页 path：优先 Vue Router，否则回退 location.pathname。
+ */
+async function resolvePagePath(): Promise<string> {
+  try {
+    const mod = await import('@/router');
+    const path = mod?.default?.currentRoute?.value?.path;
+    if (typeof path === 'string' && path.length > 0) {
+      return path;
+    }
+  } catch {
+    // Router 未就绪或不可用时回退
+  }
+  if (typeof location !== 'undefined' && typeof location.pathname === 'string') {
+    return location.pathname;
+  }
+  return '';
+}
+
+/**
+ * Fetch/XHR 要求头值为 ByteString（码点 ≤ 255）。
+ * 含非 Latin-1 字符时整段 encodeURIComponent，避免 chat fetch 抛错。
+ */
+function encodePageTitleForHeader(title: string): string {
+  for (let i = 0; i < title.length; i++) {
+    if (title.charCodeAt(i) > 0xff) {
+      return encodeURIComponent(title);
+    }
+  }
+  return title;
+}
+
+/**
+ * 读取 document.title，按短上限截断后再做成可进 HTTP 头的值，供 X-Page-Title。
+ */
+function resolvePageTitle(): string {
+  const raw = typeof document !== 'undefined' ? String(document.title ?? '') : '';
+  const max = pageTitleHeaderMaxCharsOverride ?? PAGE_TITLE_HEADER_MAX_CHARS;
+  const truncated = raw.length <= max ? raw : raw.slice(0, max);
+  return encodePageTitleForHeader(truncated);
+}
+
+/**
+ * 组装统一鉴权与追踪头；受保护 AI 路径无论是否已登录都注入 HMAC 六头，
+ * 并附带页上下文头 X-Page-Path / X-Page-Title（对齐 S19 审计，不参与 HMAC）。
  */
 export async function getHeaders(method: string, url: string, data?: any) {
   const requestId = createRequestId();
@@ -48,6 +101,10 @@ export async function getHeaders(method: string, url: string, data?: any) {
         headers['Authorization'] = `Bearer ${sessionToken}`;
       }
     }
+
+    // 页头不进入 HMAC 基串；非 AI 路径不强制附带
+    headers['X-Page-Path'] = await resolvePagePath();
+    headers['X-Page-Title'] = resolvePageTitle();
   }
   return headers;
 }
