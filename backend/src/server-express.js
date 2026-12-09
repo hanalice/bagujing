@@ -19,6 +19,13 @@ import {
   noteRagSql,
 } from './rag-fts.js';
 import { createLlmModel, createLlmModelForBaseUrl } from './llm.js';
+import {
+  DEMO_USERNAME,
+  getDemoPassword,
+  buildDemoGeneratedAnswer,
+  isDemoMode,
+  streamDemoChatSse,
+} from './demo-mode.js';
 import { invokeWithRetry } from './upstream-retry.js';
 import { classifyChatStreamFailure } from './chat-failure.js';
 import {
@@ -61,7 +68,8 @@ import {
   approveUser,
   updateUserPreferences,
   updateUserPasswordHash,
-  getPermissionsByRole
+  getPermissionsByRole,
+  ensureDemoUser,
 } from './db/user-repo.js';
 import { hashPassword, verifyPasswordAndMaybeMigrate } from './auth-password.js';
 import jwt from 'jsonwebtoken';
@@ -110,6 +118,7 @@ async function getSqlitePool() {
       await initProblemDetailSchema(pool);
       await initMafSchema(pool);
       await initUserSchema(pool);
+      await ensureDemoAccountIfNeeded(pool);
       return pool;
     })();
   }
@@ -126,6 +135,36 @@ function getLlmDefaults() {
 
 function getLlmModel(guardContext, role) {
   return createLlmModel(guardContext, getLlmDefaults(), role);
+}
+
+/**
+ * DEMO_MODE 下确保体验账号存在，且密码与当前 DEMO_ACCESS_CODE 一致。
+ * run-demo.sh 每次启动都会打印新访问码；若库里仍是上一次的哈希，本次访问码登录会 401。
+ */
+async function ensureDemoAccountIfNeeded(pool) {
+  if (!isDemoMode() || !pool) return;
+  const demoPass = getDemoPassword();
+  if (!demoPass) return;
+  const existing = await getUserByUsername(pool, DEMO_USERNAME);
+  if (!existing) {
+    await ensureDemoUser(pool, {
+      username: DEMO_USERNAME,
+      passwordHash: await hashPassword(demoPass),
+    });
+    return;
+  }
+  const passwordOk = await verifyPasswordAndMaybeMigrate({
+    password: demoPass,
+    storedHash: existing.password_hash,
+    userId: existing.id,
+    updatePasswordHash: (id, newHash) => updateUserPasswordHash(pool, id, newHash),
+  });
+  if (!passwordOk) {
+    await updateUserPasswordHash(pool, existing.id, await hashPassword(demoPass));
+  }
+  if (existing.status !== 'active') {
+    await approveUser(pool, existing.id);
+  }
 }
 
 // 中间件
@@ -152,7 +191,11 @@ app.use(express.json()); // 解析 JSON body
  */
 app.get('/api/health', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ ok: true, service: 'devask-api' });
+  const payload = { ok: true, service: 'devask-api' };
+  if (isDemoMode()) {
+    payload.demoMode = true;
+  }
+  res.json(payload);
 });
 
 const authenticateToken = asyncHandler(async (req, res, next) => {
@@ -210,6 +253,7 @@ app.post('/api/auth/register', asyncHandler(async (req, res) => {
 app.post('/api/auth/login', asyncHandler(async (req, res) => {
   const { username, password } = req.body;
   const pool = await getSqlitePool();
+  await ensureDemoAccountIfNeeded(pool);
 
   const user = await getUserByUsername(pool, username);
   // D51：先 bcrypt 再回退旧 sha256；命中旧哈希则懒迁移写回
@@ -869,6 +913,44 @@ app.post('/api/problems/:id/answer/generate', authenticateToken, requirePermissi
       }
     }
 
+    if (isDemoMode()) {
+      const demoParsed = buildDemoGeneratedAnswer({
+        title,
+        keyPoints: problem?.keyPoints,
+      });
+      const answerJson = serializeStructuredAnswer(demoParsed);
+      await upsertProblemAnswerById(pool, {
+        id,
+        categoryId: problem?.categoryId,
+        name: detail?.name || problem?.briefName,
+        answer: answerJson,
+        keyPoints: problem?.keyPoints,
+        companies,
+        years,
+      });
+      await finalizeGuard({
+        status: 'ok',
+        reason: 'demo_mock_answer',
+        completionText: answerJson,
+        upstreamStatus: null,
+        upstreamReached: false,
+        promptTokens: 0,
+      });
+      return res.json({
+        code: 0,
+        data: {
+          id: Number(id),
+          summary: demoParsed.summary,
+          keyPoints: demoParsed.keyPoints,
+          nextStep: demoParsed.nextStep,
+          answer: answerJson,
+          cached: false,
+          demoMode: true,
+        },
+        message: 'success',
+      });
+    }
+
     const model = getLlmModel(guardContext, 'generation');
     if (!model) {
       await finalizeGuard({ status: 'error', reason: 'missing_api_key', upstreamReached: false });
@@ -1066,8 +1148,9 @@ app.post('/api/chat', authenticateToken, requirePermission('chat_ai'), aiGuard.m
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
 
-  const model = getLlmModel(guardContext, 'chat');
-  if (!model) {
+  const demoMode = isDemoMode();
+  const model = demoMode ? null : getLlmModel(guardContext, 'chat');
+  if (!demoMode && !model) {
     sendSSE(res, { type: 'error', message: 'OPENAI_API_KEY is required' });
     await finalizeGuard({ status: 'error', reason: 'missing_api_key', upstreamReached: false });
     return res.end();
@@ -1089,6 +1172,28 @@ app.post('/api/chat', authenticateToken, requirePermission('chat_ai'), aiGuard.m
   try {
     const snippets = await buildRagContext({ message, categoryId, problemId });
     sendSSE(res, { type: 'context', snippets });
+
+    if (demoMode) {
+      completionText = await streamDemoChatSse({
+        res,
+        sendSSE,
+        message,
+        snippets,
+        signal: abortController.signal,
+      });
+      await finalizeGuard({
+        status: 'ok',
+        reason: 'demo_stream_done',
+        completionText,
+        promptTokens: 0,
+        upstreamReached: false,
+      });
+      if (!res.writableEnded) {
+        sendSSE(res, { type: 'done' });
+        return res.end();
+      }
+      return;
+    }
 
     // B22：助教不再强制「仅 body 内 HTML」；前端 Markdown 渲染见 S6，其间仍可纯文本插值。
     const systemPrompt =

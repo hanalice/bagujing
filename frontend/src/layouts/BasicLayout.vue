@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterView, RouterLink, useRoute } from 'vue-router'
 import { useBreadcrumbStore } from '@/stores/breadcrumb'
 import { formatBreadcrumbCategoryName } from '@/utils/breadcrumb'
+import { fetchDemoMode } from '@/utils/demo-mode'
 
 const route = useRoute()
 const breadcrumbStore = useBreadcrumbStore()
+const isDemoMode = ref(false)
+
+onMounted(async () => {
+  isDemoMode.value = await fetchDemoMode()
+})
 
 const showBreadcrumb = computed(() => route.name === 'problem-detail')
 
@@ -51,8 +57,15 @@ const categoryTo = computed(() => ({
 
     <!-- 顶部导航栏 (Header) -->
     <header v-if="route.name !== 'settings'" class="bg-white border-b border-gray-200 sticky top-0 z-10">
-      <div class="h-12 flex items-center justify-center px-4">
+      <div class="h-12 flex items-center justify-center px-4 relative">
         <h1 class="text-lg font-bold text-gray-800">面试题库</h1>
+        <span
+          v-if="isDemoMode"
+          data-testid="demo-mode-badge"
+          class="absolute right-4 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200"
+        >
+          离线 Demo 模式（Mock AI 响应）
+        </span>
       </div>
 
       <div v-if="showBreadcrumb" class="h-8 border-t border-gray-100 flex items-center justify-center px-4">
