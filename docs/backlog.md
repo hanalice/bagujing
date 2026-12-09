@@ -148,8 +148,8 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S26 | feat | scan | auto | done | 130 | high | D3 子项：FTS/LIKE 召回后的本地规则 rerank 与 topK 裁剪（不接向量索引） |
 | S27 | feat | scan | auto | done | 140 | high | D4 子项：解析近似缓存仅覆盖非个性化请求，命中门槛与失效边界可测 |
 | V1 | fix | osv | auto | done | 150 | high | 升级 backend/package-lock.json 的 proxy-addr 2.0.7→2.0.8；最高 CVSS 9.1；运行时传递依赖；父级 node_modules/express；闭包允许跟着动 forwarded、ipaddr.js；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一 |
-| S28 | feat | scan | auto | waiting_ack | 160 | high | 助教/解析 AI 请求附带 X-Page-Path 与 X-Page-Title（对齐 S19 residual） |
-| S29 | fix | scan | auto | todo | 170 | low | 对齐 security-ai-guard.md：latency 分档、页头审计、S15 部分风控、近似缓存默认关 |
+| S28 | feat | scan | auto | done | 160 | high | 助教/解析 AI 请求附带 X-Page-Path 与 X-Page-Title（对齐 S19 residual） |
+| S29 | fix | scan | auto | done | 170 | low | 对齐 security-ai-guard.md：latency 分档、页头审计、S15 部分风控、近似缓存默认关 |
 | S30 | fix | scan | auto | todo | 180 | high | 三方对齐 AI_APPROX_CACHE_ENABLED：.env.example + 部署文档 §3 + 白皮书一句（默认 false） |
 | S32 | feat | scan | manual | todo | 190 | high | 生产打开 AI_APPROX_CACHE_ENABLED（运维，禁止改代码默认 false） |
 | V2 | fix | osv | auto | todo | 200 | high | 升级 frontend/package-lock.json 的 axios 1.13.4→1.20.0；最高 CVSS 8.7；运行时直接依赖；父级 frontend；闭包允许跟着动 asynckit、call-bind-apply-helpers、combined-stream、delayed-stream、dunder-proto、es-define-property、es-errors、es-object-atoms、es-set-tostringtag、follow-redirects、form-data、function-bind、get-intrinsic、get-proto、gopd、has-symbols、has-tostringtag、hasown、math-intrinsics、mime-db、mime-types、proxy-from-env；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一 |
@@ -697,3 +697,5 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-07 | E15 完成：历史行覆盖率前后端各 ≥60% 才拦截（前端未达 60% 前禁止改 auto；见 E151）（PR #121 已合入） |
 | 2026-12-07 | 分拣漏洞月报 0e0de3a30348e25c042645da5fed852319ed0ead：入队 V2 axios 1.13.4→1.20.0（frontend/package-lock.json） |
 | 2026-12-07 | S28 旁路待手合：助教/解析 AI 请求附带 X-Page-Path 与 X-Page-Title（对齐 S19 residual）（risk=high Draft） |
+| 2026-12-08 | S28 完成：助教/解析 AI 请求附带 X-Page-Path 与 X-Page-Title（对齐 S19 residual）（PR #132 已合入） |
+| 2026-12-09 | S29 完成：对齐 security-ai-guard.md：latency 分档、页头审计、S15 部分风控、近似缓存默认关 |

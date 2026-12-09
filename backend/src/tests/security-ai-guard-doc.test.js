@@ -1,8 +1,9 @@
 /**
- * S8 / S11 / S14：对齐 docs/security-ai-guard.md。
+ * S8 / S11 / S14 / S29：对齐 docs/security-ai-guard.md。
  * S8（§2.33）：签名默认 / 会话验签 / 前端 env 名。
  * S11（§2.36）：去掉未实现的用户/角色配额表述。
  * S14（§2.45）：去掉「月配额」已落地暗示，只写日配额。
+ * S29（§2.66）：latency 分档、页头审计、S15 部分风控、近似缓存默认关。
  * 只读 Markdown + 对照源码，不发 HTTP / 不连 Redis / 不调 createAiGuard().middleware。
  */
 import { describe, it } from 'node:test';
@@ -16,6 +17,7 @@ const REPO_ROOT = path.resolve(__dirname, '../../..');
 const DOC_PATH = path.join(REPO_ROOT, 'docs/security-ai-guard.md');
 const GUARD_JS = path.join(REPO_ROOT, 'backend/src/security/ai-guard.js');
 const AI_AUTH_TS = path.join(REPO_ROOT, 'frontend/src/utils/ai-auth.ts');
+const APPROX_CACHE_JS = path.join(REPO_ROOT, 'backend/src/answer-approx-cache.js');
 
 const REQUIRE_SIGNED_DEFAULT =
   "String(process.env.AI_REQUIRE_SIGNED_HEADERS ?? 'false').toLowerCase() === 'true'";
@@ -908,6 +910,261 @@ describe('2.45 S14 对齐 security-ai-guard.md（去掉月配额已落地暗示�
       /from\s+['"].*ai-guard\.js['"]/.test(thisSrc),
       false,
       '本表不 import ai-guard 运行时（S13 才发 mock Redis 预扣）',
+    );
+  });
+});
+
+describe('2.66 S29 对齐 security-ai-guard.md（latency / 页头 / S15 / 近似缓存默认关）', () => {
+  const doc = fs.readFileSync(DOC_PATH, 'utf8');
+  const guardSrc = fs.readFileSync(GUARD_JS, 'utf8');
+  const approxSrc = fs.readFileSync(APPROX_CACHE_JS, 'utf8');
+
+  it('UT-DOC-ALIGN-01: §7 / 指标：写明 ai_guard_latency_bucket 四档已导出', () => {
+    const sec7 = sectionBetween(doc, '## 7.');
+    assert.ok(
+      sec7.includes('ai_guard_latency_bucket') || /getMetrics[\s\S]{0,200}latency/.test(sec7),
+      '§7 须出现 ai_guard_latency_bucket 或写明 getMetrics 已导出 latency 四档',
+    );
+    const hasLeLabels =
+      /le="1"/.test(sec7) &&
+      /le="3"/.test(sec7) &&
+      /le="10"/.test(sec7) &&
+      /le="\+Inf"/.test(sec7);
+    const hasDurationLabels =
+      /<1s/.test(sec7) && /<3s/.test(sec7) && /<10s/.test(sec7) && /≥10s|>=10s/.test(sec7);
+    assert.ok(
+      hasLeLabels || hasDurationLabels,
+      '须能判定四档边界：le="1"/3/10/+Inf 或 <1s/<3s/<10s/≥10s',
+    );
+    assert.equal(
+      /有延迟指标/.test(sec7) && !sec7.includes('ai_guard_latency_bucket') && !hasDurationLabels,
+      false,
+      '不得仅写「有延迟指标」而无四档可解析表述',
+    );
+  });
+
+  it('UT-DOC-ALIGN-02: 既有计数器名不改：仍出现 ai_guard_requests_total', () => {
+    assert.ok(
+      doc.includes('ai_guard_requests_total'),
+      '文档须保留精确子串 ai_guard_requests_total',
+    );
+    assert.equal(
+      /ai_guard_requests_total[\s\S]{0,80}(已废弃|改名为|重命名为)/.test(doc),
+      false,
+      '不得把既有计数器说成已废弃并只留 latency',
+    );
+  });
+
+  it('UT-DOC-ALIGN-03: 审计：X-Page-Path / X-Page-Title → pagePath / pageTitle', () => {
+    assert.ok(doc.includes('X-Page-Path'), '须写明 X-Page-Path');
+    assert.ok(doc.includes('X-Page-Title'), '须写明 X-Page-Title');
+    assert.ok(/pagePath/.test(doc), '须写明审计字段 pagePath');
+    assert.ok(/pageTitle/.test(doc), '须写明审计字段 pageTitle');
+    // 禁止肯定式「页头是鉴权」；允许「不是鉴权凭据 / 缺头不单独 401」
+    assert.equal(
+      /页头是鉴权|作为鉴权凭据|页头当鉴权|缺头单独导致\s*401|缺头单独\s*401/.test(doc),
+      false,
+      '不得把页头说成鉴权凭据或缺头单独 401/403',
+    );
+    assert.ok(
+      /不是[\s\S]{0,10}鉴权凭据|非鉴权|不是.*鉴权/.test(doc) ||
+        /缺头不单独/.test(doc),
+      '同语境宜标明页头非鉴权',
+    );
+  });
+
+  it('UT-DOC-ALIGN-04: 未发页头时 pagePath 回退 API path', () => {
+    const hasFallback =
+      /未发[\s\S]{0,80}(回退|API path|req\.path)/.test(doc) ||
+      /空[\s\S]{0,40}X-Page-Path[\s\S]{0,80}(回退|API path|req\.path)/.test(doc) ||
+      /pagePath[\s\S]{0,60}回退[\s\S]{0,40}(API path|req\.path|\/api\/chat)/.test(doc);
+    assert.ok(hasFallback, '须明确未发/空 X-Page-Path 时 pagePath 回退 API path');
+    assert.equal(
+      /前端已必发|前端必须附带页头|前端必须发送 X-Page-Path/.test(doc),
+      false,
+      '不得宣称前端已必发页头（属 S28）',
+    );
+  });
+
+  it('UT-DOC-ALIGN-05: CORS 已放行页头三件套', () => {
+    assert.ok(/CORS/.test(doc), '文档须提及 CORS');
+    assert.ok(doc.includes('X-Page-Path'), 'CORS/审计语境须含 X-Page-Path');
+    assert.ok(doc.includes('X-Page-Title'), '须含 X-Page-Title');
+    assert.ok(doc.includes('X-User-Id'), '须含 X-User-Id');
+    const corsWindow =
+      doc.match(/CORS[\s\S]{0,220}/)?.[0] ||
+      doc.match(/allowedHeaders[\s\S]{0,220}/)?.[0] ||
+      '';
+    const mentionsAllow =
+      /已放行|放行/.test(corsWindow) ||
+      (/CORS[\s\S]{0,120}X-Page-Path[\s\S]{0,80}X-Page-Title[\s\S]{0,80}X-User-Id/.test(doc) &&
+        /已放行|放行/.test(doc));
+    assert.ok(mentionsAllow, '须写明 CORS 已放行三页头');
+    assert.equal(
+      /缺这三头[\s\S]{0,40}预检失败|未放行[\s\S]{0,40}X-Page-Path/.test(doc),
+      false,
+      '不得暗示现状仍未放行页头',
+    );
+  });
+
+  it('UT-DOC-ALIGN-06: 风控：S15 无效 token 按 clientId 聚合达阈 → 403 / client_token_bruteforce', () => {
+    assert.ok(doc.includes('client_token_bruteforce'), '须点名 client_token_bruteforce');
+    const byClientId =
+      /按\s*`?clientId`?\s*聚合/.test(doc) ||
+      /失败计数按[\s\S]{0,20}clientId/.test(doc) ||
+      /聚合[\s\S]{0,30}clientId/.test(doc);
+    assert.ok(byClientId, '须写明按 clientId 聚合');
+    assert.equal(
+      /按[\s\S]{0,20}signature[\s\S]{0,20}(聚合|分桶)/.test(doc) &&
+        !/不按[\s\S]{0,20}signature/.test(doc),
+      false,
+      '不得暗示按每次可变 signature 分桶',
+    );
+    const has403 =
+      /403[\s\S]{0,80}client_token_bruteforce/.test(doc) ||
+      /client_token_bruteforce[\s\S]{0,80}403/.test(doc) ||
+      /HTTP\s*\*?\*?403\*?\*?[\s\S]{0,120}client_token_bruteforce/.test(doc);
+    assert.ok(has403, '须写明达阈后 403 / client_token_bruteforce');
+  });
+
+  it('UT-DOC-ALIGN-07: 文末「自动封禁与冷却」不得标为已完成', () => {
+    const lines = checklistLines(doc);
+    const banLine = lines.find((l) => /自动封禁/.test(l) && /冷却/.test(l));
+    assert.ok(banLine, '文末须有含「自动封禁」与「冷却」的清单项');
+    assert.ok(/^-\s\[\s\]/.test(banLine), '自动封禁与冷却必须为 - [ ]，不得为 [x]');
+    assert.equal(
+      lines.some((l) => /^-\s\[x\]/.test(l) && /自动封禁/.test(l)),
+      false,
+      '不得因 S15 部分风控把自动封禁整项勾成完成',
+    );
+  });
+
+  it('UT-DOC-ALIGN-08: 近似缓存：点名 AI_APPROX_CACHE_ENABLED 且默认关闭', () => {
+    assert.ok(doc.includes('AI_APPROX_CACHE_ENABLED'), '须出现 AI_APPROX_CACHE_ENABLED');
+    const idx = doc.indexOf('AI_APPROX_CACHE_ENABLED');
+    const window = doc.slice(Math.max(0, idx - 120), idx + 280);
+    const defaultOff =
+      (/默认/.test(window) && /false|未开启|关闭/.test(window)) ||
+      /未设[\s\S]{0,40}关闭/.test(window) ||
+      /非\s*`?true`?\/`?1`?[\s\S]{0,20}关闭/.test(window);
+    assert.ok(defaultOff, '相邻句须写明代码默认未开启 / false / 未设关闭');
+    assert.ok(
+      /answer\/generate|解析生成/.test(window) ||
+        /非个性化[\s\S]{0,40}近似缓存/.test(doc),
+      '须写明作用于 answer/generate 的非个性化近似缓存',
+    );
+    assert.equal(/默认已开启|默认打开近似缓存/.test(doc), false, '不得写默认已开启');
+  });
+
+  it('UT-DOC-ALIGN-09: 近似缓存：命中/失效 reason 点名', () => {
+    assert.ok(doc.includes('approx_cached_answer'), '须点名 approx_cached_answer');
+    assert.ok(doc.includes('approx_cache_invalidated'), '须点名 approx_cache_invalidated');
+  });
+
+  it('UT-DOC-ALIGN-10: 禁止写成跨用户个性化复用或默认全开', () => {
+    assert.equal(
+      /近似缓存[\s\S]{0,60}(跨用户|个性化请求可共享)/.test(doc) &&
+        !/不得[\s\S]{0,20}跨用户|禁止[\s\S]{0,20}跨用户|不得[\s\S]{0,40}个性化复用/.test(doc),
+      false,
+      '不得声称近似缓存默认跨用户 / 个性化可共享',
+    );
+    assert.equal(
+      /近似缓存已默认开启|近似缓存默认开启/.test(doc) &&
+        !/AI_APPROX_CACHE_ENABLED\s*=\s*`?true`?/.test(doc),
+      false,
+      '无运维打开限定时不得写近似缓存已默认开启',
+    );
+  });
+
+  it('UT-DOC-ALIGN-11: 对照代码：latency / 页头 CORS / S15 reason / isApproxCacheEnabled 默认 false', () => {
+    assert.ok(
+      guardSrc.includes('ai_guard_latency_bucket') || /latencyBuckets/.test(guardSrc),
+      'getMetrics 路径须含 ai_guard_latency_bucket 或 latencyBuckets',
+    );
+    for (const h of ["'X-Page-Path'", "'X-Page-Title'", "'X-User-Id'"]) {
+      assert.ok(guardSrc.includes(h), `corsOptions.allowedHeaders 须含 ${h}`);
+    }
+    assert.ok(guardSrc.includes('client_token_bruteforce'), '源码须含 client_token_bruteforce');
+
+    assert.ok(
+      /raw\s*==\s*null[\s\S]{0,40}return\s+false|if\s*\(\s*raw\s*==\s*null\s*\)\s*return\s+false/.test(
+        approxSrc,
+      ),
+      'isApproxCacheEnabled：raw == null → false',
+    );
+    assert.ok(
+      /normalized\s*===\s*['"]true['"]\s*\|\|\s*normalized\s*===\s*['"]1['"]/.test(approxSrc),
+      '仅 true/1 为开',
+    );
+  });
+
+  it('UT-DOC-ALIGN-12: 不做：不改运行时 / 不抢 S30 / 不实现完整封禁', () => {
+    assert.ok(
+      guardSrc.includes(REQUIRE_SIGNED_DEFAULT),
+      'ai-guard.js 默认解析式仍为 ?? false（本表不要求改）',
+    );
+    assert.ok(
+      /raw\s*==\s*null[\s\S]{0,40}return\s+false/.test(approxSrc),
+      'isApproxCacheEnabled 默认仍为 false（本表不改成 true）',
+    );
+    // 本文件为只读文档测：不要求补 .env.example / 部署 §3
+    const thisSrc = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8');
+    assert.equal(
+      /from\s+['"].*ai-guard\.js['"]/.test(thisSrc),
+      false,
+      '本表不 import ai-guard 运行时',
+    );
+  });
+
+  it('UT-DOC-ALIGN-13: residual：WAF/告警/报表/配额未完成；公开文档无利用步骤', () => {
+    const lines = checklistLines(doc);
+    const stillOpen = (kw) =>
+      lines.some((l) => /^-\s\[\s\]/.test(l) && l.includes(kw)) ||
+      new RegExp(`${kw}[\\s\\S]{0,40}(未来|未完成|尚未)`).test(doc);
+
+    assert.ok(stillOpen('WAF'), 'WAF 须仍未完成');
+    assert.ok(stillOpen('成本告警'), '成本告警须仍未完成');
+    assert.ok(
+      lines.some((l) => /^-\s\[\s\]/.test(l) && /审计/.test(l) && /报表|可视化/.test(l)),
+      '审计可视化/报表须仍未勾选',
+    );
+    assert.ok(
+      lines.some((l) => /^-\s\[\s\]/.test(l) && /用户级|角色级|月配额|配额完全态/.test(l)) ||
+        /用户\/角色\/月配额|月配额未落地|用户级\/角色级/.test(doc),
+      '用户/角色/月配额须标明未完成',
+    );
+
+    const exploitHints = [
+      /openssl\s+[^\n]+HMAC/i,
+      /node\s+-e[\s\S]{0,200}X-Signature/,
+      /curl[\s\S]{0,300}X-Signature[\s\S]{0,200}http/,
+    ];
+    for (const re of exploitHints) {
+      assert.equal(re.test(doc), false, `不得给出可复现伪造 HMAC 配方：${re}`);
+    }
+  });
+
+  it('UT-DOC-ALIGN-14: 与 S8/S11/S14/S19/S21/S27/S30 分界', () => {
+    assert.ok(doc.includes('ai_guard_latency_bucket'), '本表锁 latency 四档文档措辞');
+    assert.ok(doc.includes('AI_APPROX_CACHE_ENABLED'), '本表锁近似缓存变量与默认关');
+    assert.ok(doc.includes('client_token_bruteforce'), '本表锁 S15 文档措辞');
+    assert.ok(doc.includes('X-Page-Path'), '本表锁页头审计文档措辞');
+
+    const thisSrc = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8');
+    const s29Block = thisSrc.slice(thisSrc.indexOf("describe('2.66"));
+    // 禁止在 S29 块内 import/调用运行时 Guard（注释里点名「不调 createAiGuard」允许）
+    assert.equal(
+      /import\s+.*createAiGuard|await\s+createAiGuard|const\s+\w+\s*=\s*createAiGuard/.test(s29Block),
+      false,
+      '本表不发 mock 请求锁 S15/S19/S21/S27 运行时',
+    );
+    // 三方一致属 S30：本表不把 .env.example / 部署文档读入作为 PASS 条件
+    assert.equal(
+      /readFileSync\([^)]*\.env\.example|readFileSync\([^)]*deployment-and-operations/.test(
+        s29Block,
+      ),
+      false,
+      '本表不锁 .env.example / 部署 §3（属 S30）',
     );
   });
 });
