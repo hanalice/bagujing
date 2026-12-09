@@ -120,3 +120,26 @@ export async function getPermissionsByRole(pool, roleId) {
     );
   });
 }
+
+/**
+ * 离线 Demo 模式专用：幂等确保体验账号与 Demo AI 客户端配额记录存在。
+ * 使用 INSERT OR IGNORE 避免覆盖已存在的账号密码或触发并发冲突。
+ */
+export async function ensureDemoUser(pool, { username, passwordHash }) {
+  return pool.withConnection(async (db) => {
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS ai_clients (
+        client_id TEXT PRIMARY KEY,
+        client_name TEXT,
+        daily_token_limit INTEGER,
+        daily_request_limit INTEGER
+      );
+      INSERT OR IGNORE INTO ai_clients (client_id, client_name, daily_token_limit, daily_request_limit)
+      VALUES ('web', 'Demo Web Client', 1000000, 10000);
+    `);
+    await db.run(
+      `INSERT OR IGNORE INTO users (username, password_hash, role_id, status) VALUES (?, ?, 1, 'active')`,
+      [username, passwordHash]
+    );
+  });
+}

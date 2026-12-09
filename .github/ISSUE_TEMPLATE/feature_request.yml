@@ -1,0 +1,31 @@
+name: ✨ 功能建议
+description: 提出新功能想法或体验改进建议
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        欢迎提出改进建议！请尽量结合实际使用场景描述需求，便于评估与排期。
+  - type: textarea
+    id: pain_point
+    attributes:
+      label: 痛点与场景描述
+      description: 你在什么使用场景下遇到了什么问题？为什么需要这个能力？
+      placeholder: 例如：目前在……场景下需要手动……，希望能够……
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 预期方案
+      description: 你期望的交互方式、接口形态或实现思路是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 备选方案或补充说明
+      description: 是否尝试过其他替代方案？如有参考链接或截图可一并附上
+    validations:
+      required: false

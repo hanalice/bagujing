@@ -1,0 +1,49 @@
+name: 🐛 Bug 反馈
+description: 报告复现的问题或异常行为，帮助定位与修复
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈问题！提交前请先确认：
+        - 已搜索现有 Issue 或 Discussions，避免重复提交；
+        - **切勿在公开 Issue 中披露安全漏洞细节或利用方式**，安全问题请按 `SECURITY.md` 指引私密上报。
+  - type: textarea
+    id: environment
+    attributes:
+      label: 运行环境信息
+      description: 请填写触发问题时的基础环境信息
+      placeholder: |
+        - 操作系统：如 Ubuntu 22.04 / macOS 14 / Windows 11
+        - Node.js 版本：如 v22.x
+        - 浏览器（如涉及前端）：如 Chrome 130
+        - 代码分支或 Commit：如 main / abc1234
+        - 部署方式：本地开发 (npm run dev) / Docker / PM2
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请按顺序列出稳定复现该问题的最小操作步骤
+      placeholder: |
+        1. 启动后端与前端服务...
+        2. 访问页面或调用接口...
+        3. 执行某项操作后触发异常...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为
+      description: 正常情况下应该发生什么
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为与日志
+      description: 实际发生了什么？如有报错堆栈、HTTP 状态码或控制台日志，请脱敏（隐藏密钥/Token）后贴出
+    validations:
+      required: true

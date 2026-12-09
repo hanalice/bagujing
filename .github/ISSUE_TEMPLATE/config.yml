@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 技术讨论与使用咨询 (Discussions)
+    url: https://github.com/hanalice/bagujing/discussions
+    about: 使用疑问、架构探讨或开放式想法请前往 Discussions 交流
+  - name: 🔒 安全漏洞私密上报 (Security Advisories)
+    url: https://github.com/hanalice/bagujing/security/advisories/new
+    about: 切勿在公开 Issue 披露安全漏洞细节，请通过私密通道报告

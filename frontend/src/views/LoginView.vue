@@ -1,19 +1,32 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useUserStore } from '@/stores/user';
+import { DEMO_CREDENTIALS, fetchDemoMode } from '@/utils/demo-mode';
 
 const router = useRouter();
 const userStore = useUserStore();
 
 const username = ref('');
 const password = ref('');
+const isDemoMode = ref(false);
+
+onMounted(async () => {
+  isDemoMode.value = await fetchDemoMode();
+});
 
 const handleLogin = async () => {
   const success = await userStore.login(username.value, password.value);
   if (success) {
     router.push('/settings');
   }
+};
+
+/** 一键填入离线 Demo 体验账号并自动登录 */
+const handleDemoQuickLogin = async () => {
+  username.value = DEMO_CREDENTIALS.username;
+  password.value = DEMO_CREDENTIALS.password;
+  await handleLogin();
 };
 </script>
 
@@ -61,6 +74,26 @@ const handleLogin = async () => {
         <div v-if="userStore.error" class="text-red-500 text-sm font-medium px-1 flex items-center gap-2">
           <div class="i-carbon-warning text-lg"></div>
           {{ userStore.error }}
+        </div>
+
+        <div
+          v-if="isDemoMode"
+          data-testid="demo-mode-banner"
+          class="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-800 flex items-center justify-between gap-3"
+        >
+          <div>
+            <p class="font-bold">离线 Demo 模式（Mock AI 响应）</p>
+            <p class="mt-0.5 text-amber-700">体验账号：{{ DEMO_CREDENTIALS.username }} / {{ DEMO_CREDENTIALS.password }}</p>
+          </div>
+          <button
+            type="button"
+            data-testid="demo-quick-login-btn"
+            :disabled="userStore.loading"
+            class="shrink-0 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold transition-colors disabled:opacity-50"
+            @click="handleDemoQuickLogin"
+          >
+            一键填入体验账号
+          </button>
         </div>
 
         <button

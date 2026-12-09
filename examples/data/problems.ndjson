@@ -1,0 +1,7 @@
+{"id":10001,"groupId":1001,"type":1,"brief_name":"JavaScript 事件循环（Event Loop）与微任务执行顺序","count":1,"level":2,"freq":0.92,"keyPoints":["事件循环","宏任务","微任务"],"companies":["通用技术栈"],"years":["2026"]}
+{"id":10002,"groupId":1001,"type":1,"brief_name":"Vue 3 响应式系统核心原理与 Proxy 优势","count":1,"level":2,"freq":0.88,"keyPoints":["Proxy","effect","依赖收集"],"companies":["通用技术栈"],"years":["2026"]}
+{"id":10003,"groupId":1001,"type":1,"brief_name":"HTTP 强缓存与协商缓存的判断流程与实战配置","count":1,"level":1,"freq":0.85,"keyPoints":["Cache-Control","ETag","304"],"companies":["通用技术栈"],"years":["2026"]}
+{"id":10004,"groupId":1001,"type":1,"brief_name":"长列表渲染卡顿的常见原因与虚拟滚动实现思路","count":1,"level":3,"freq":0.79,"keyPoints":["虚拟列表","DOM 复用","重排重绘"],"companies":["通用技术栈"],"years":["2026"]}
+{"id":10005,"groupId":1002,"type":1,"brief_name":"MySQL InnoDB 事务隔离级别与 MVCC 实现机制","count":1,"level":3,"freq":0.94,"keyPoints":["MVCC","Read View","Undo Log"],"companies":["通用技术栈"],"years":["2026"]}
+{"id":10006,"groupId":1002,"type":1,"brief_name":"Redis 缓存穿透、击穿与雪崩的区分及防护方案","count":1,"level":2,"freq":0.9,"keyPoints":["布隆过滤器","互斥锁","随机过期时间"],"companies":["通用技术栈"],"years":["2026"]}
+{"id":10007,"groupId":1002,"type":1,"brief_name":"高并发场景下接口限流算法（令牌桶与滑动窗口）对比","count":1,"level":2,"freq":0.81,"keyPoints":["令牌桶","滑动窗口","突发流量"],"companies":["通用技术栈"],"years":["2026"]}
