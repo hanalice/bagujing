@@ -34,6 +34,7 @@ const ENV_KEYS = [
   'JWT_SECRET',
   'OPENAI_API_KEY',
   'DEMO_MODE',
+  'DEMO_ACCESS_CODE',
   'AI_REQUIRE_SIGNED_HEADERS',
   'AI_AUDIT_FILE_PATH',
   'AI_RATE_LIMIT_CLIENT_PER_MINUTE',
@@ -276,7 +277,41 @@ describe('DEMO_MODE 离线演示模式', () => {
     assert.deepEqual(resOff.body, { ok: true, service: 'devask-api' });
   });
 
-  it('DEMO_MODE=true 自动初始化体验账号 demo/demo123456 并可正常登录', async () => {
+  it('已有 demo 账号时，登录会把密码对齐到当前 DEMO_ACCESS_CODE', async () => {
+    const previousCode = process.env.DEMO_ACCESS_CODE;
+    try {
+      process.env.DEMO_ACCESS_CODE = 'demo-access-old';
+      const created = await invokeApp(app, {
+        method: 'POST',
+        url: '/api/auth/login',
+        body: { username: DEMO_USERNAME, password: 'demo-access-old' },
+      });
+      assert.equal(created.status, 200);
+
+      process.env.DEMO_ACCESS_CODE = 'demo-access-new';
+      const rotated = await invokeApp(app, {
+        method: 'POST',
+        url: '/api/auth/login',
+        body: { username: DEMO_USERNAME, password: 'demo-access-new' },
+      });
+      assert.equal(rotated.status, 200);
+      assert.equal(rotated.body.code, 0);
+      assert.ok(rotated.body.data.token);
+
+      const stale = await invokeApp(app, {
+        method: 'POST',
+        url: '/api/auth/login',
+        body: { username: DEMO_USERNAME, password: 'demo-access-old' },
+      });
+      assert.equal(stale.status, 401);
+      assert.equal(stale.body.message, 'Invalid username or password');
+    } finally {
+      if (previousCode === undefined) delete process.env.DEMO_ACCESS_CODE;
+      else process.env.DEMO_ACCESS_CODE = previousCode;
+    }
+  });
+
+  it('DEMO_MODE=true 自动初始化体验账号并可正常登录', async () => {
     const res = await invokeApp(app, {
       method: 'POST',
       url: '/api/auth/login',

@@ -32,11 +32,10 @@
 
 ## 3. 项目已有安全防线
 
-针对大模型接口调用成本失控、重放攻击与高频滥用等风险，项目在服务端与前端已落地多层防护机制（`backend/src/security/ai-guard.js`、`backend/src/server-express.js` 等）：
+针对大模型接口调用成本失控、重放攻击与高频滥用等风险，项目在 AI 网关层内置了多层防护：
 
-- **身份鉴权与请求验签**：受保护 AI 接口（`POST /api/chat`、`POST /api/problems/:id/answer/generate`）执行路由级 JWT 鉴权（`authenticateToken` / `requirePermission`）；开启 `AI_REQUIRE_SIGNED_HEADERS=true` 后强制校验 `X-Client-Id` / `X-Client-Token` / `X-Signature` 等 HMAC-SHA256 签名头，并结合 `X-Ts` 与 `X-Nonce` 防重放及暴力尝试计数封控（`403`）。
-- **多维限流与并发控制**：按 `route + client + ip` 实施分钟/小时级限流，按 `client` 控制并发上限（支持 Redis 分布式计数与进程内回退）。
-- **成本与资源硬边界**：限制单次输入字符数（`AI_MAX_INPUT_CHARS`）、输出 token 上限（`AI_MAX_COMPLETION_TOKENS`）、上游与 SSE 空闲超时，并实施全局及客户端日配额限制。
-- **全链路审计追踪**：所有放行与拒绝决策均写入审计日志（如 `backend/data/ai-audit.ndjson`），支持按 `requestId`、`clientId`、`reason` 追溯复盘。
+- **身份鉴权与请求验签**：受保护接口执行 JWT 鉴权，并支持 HMAC-SHA256 签名与时间戳 / Nonce 防重放校验。
+- **多维限流与成本边界**：支持按路由、客户端与 IP 限流及并发控制，限制输入长度、输出 Token、超时与日配额。
+- **全链路审计追踪**：放行与拒绝决策均记录审计日志，支持按请求 ID 与客户端追溯复盘。
 
-完整的威胁模型、设计决策与配置基线请参阅：[`docs/security-ai-guard.md`](docs/security-ai-guard.md)。
+完整的威胁模型、配置基线与环境变量说明请参阅：[`docs/security-ai-guard.md`](docs/security-ai-guard.md)。

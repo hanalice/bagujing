@@ -24,7 +24,16 @@
 3. 安装 `frontend/` 依赖及 Playwright Chromium 测试浏览器；
 4. 校验 `scripts/qa-report.sh` 可执行权限。
 
-> 若本地需要配置环境变量（如 AI 网关密钥、端口等），请参考 `backend/.env.example`。
+### 环境变量配置（完整开发模式）
+密钥与本地配置仅放在从 `.example` 复制出来的文件中（不入库）：
+
+```bash
+cp ecosystem.config.example.cjs ecosystem.config.cjs
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env.local
+```
+
+> 若仅需无 API Key 快速体验，可直接运行 `bash examples/run-demo.sh`。
 
 ---
 

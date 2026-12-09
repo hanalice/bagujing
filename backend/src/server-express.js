@@ -138,16 +138,33 @@ function getLlmModel(guardContext, role) {
 }
 
 /**
- * 仅在 DEMO_MODE=true 时确保内置体验账号存在，不覆盖已有账号密码。
+ * DEMO_MODE 下确保体验账号存在，且密码与当前 DEMO_ACCESS_CODE 一致。
+ * run-demo.sh 每次启动都会打印新访问码；若库里仍是上一次的哈希，本次访问码登录会 401。
  */
 async function ensureDemoAccountIfNeeded(pool) {
   if (!isDemoMode() || !pool) return;
   const demoPass = getDemoPassword();
   if (!demoPass) return;
   const existing = await getUserByUsername(pool, DEMO_USERNAME);
-  if (existing) return;
-  const passwordHash = await hashPassword(demoPass);
-  await ensureDemoUser(pool, { username: DEMO_USERNAME, passwordHash });
+  if (!existing) {
+    await ensureDemoUser(pool, {
+      username: DEMO_USERNAME,
+      passwordHash: await hashPassword(demoPass),
+    });
+    return;
+  }
+  const passwordOk = await verifyPasswordAndMaybeMigrate({
+    password: demoPass,
+    storedHash: existing.password_hash,
+    userId: existing.id,
+    updatePasswordHash: (id, newHash) => updateUserPasswordHash(pool, id, newHash),
+  });
+  if (!passwordOk) {
+    await updateUserPasswordHash(pool, existing.id, await hashPassword(demoPass));
+  }
+  if (existing.status !== 'active') {
+    await approveUser(pool, existing.id);
+  }
 }
 
 // 中间件
