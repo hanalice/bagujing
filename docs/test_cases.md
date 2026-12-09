@@ -1822,6 +1822,40 @@ C22 合入后 problems 关键字召回主路径改为 FTS（失败回退 LIKE）
 | UT-APPROX-CACHE-11 | 生产默认开关不被本项改写 | 前置：只读近似缓存启用条件（env 解析或默认常量）；删除相关 env 后加载模块。 | 1. 默认行为与合入前兼容：未显式开启时不得突然在生产路径强制改写现网精确缓存语义；若用开关，默认值须可断言且**不是**「未设即强制全开并改代码默认」；<br>2. 单测可通过注入 `enabled: true` 覆盖 UT-APPROX-CACHE-01；<br>3. 本行不要求运维改 `.env` 默认。 |
 | UT-APPROX-CACHE-12 | 本项不要求 TTL/容量/生产开关落地 | 前置：对照 backlog S27 residual；夹具不注入时钟推进 TTL；连续 `put` 多条不同键；调用 `lookupApproxCache` 触发 `below_threshold` 并 `noteApproxCacheInvalidation`。 | 1. 源码无 TTL/`setInterval`/LRU/`maxSize` 驱逐实现；连续写入后 `getApproxCacheSize()` === 写入条数（证明本项不做容量淘汰）；<br>2. `below_threshold` 分支可达：`invalidateReason === 'below_threshold'`，且失效事件数组长度严格递增（禁止 `length >= 0` 恒真）；<br>3. 不要求生产开关迁移文档；仅锁非个性化门禁、键归一化、命中门槛、命中/失效审计与跨模型隔离。 |
 
+### 2.66 S29 对齐 `security-ai-guard.md`：latency 分档、页头审计、S15 部分风控、近似缓存默认关（`backend/src/tests/security-ai-guard-doc.test.js` → 只读 `docs/security-ai-guard.md`）
+
+对应 **S29**（`docs/backlog.md` §S29）。回归点：公开白皮书在 **S21** / **S19** / **S15** / **S27** 代码已合入后仍可能漏写或写错——§7 指标未点名 `ai_guard_latency_bucket` 四档；审计/CORS 未写 `X-Page-Path` / `X-Page-Title` → `pagePath`/`pageTitle` 与缺头回退 API path；风控把「自动封禁与冷却」勾成已完成或漏写无效 token 按 `clientId` 聚合达阈 403 / `client_token_bruteforce`；§5.4/配置把近似缓存写成默认开启或跨用户个性化复用。本项**只改文档**（及本表只读单测），风格对齐 **S8/S11/S14**。
+
+**做**（下一阶段 `it()` 对 Markdown 全文/指定小节做子串与 checklist 断言；禁止改运行时代码或默认值）：
+
+1. **§7 / 指标**：写明 `getMetrics` 已导出 `ai_guard_latency_bucket` 四档（对齐 **S21**；可写 `le="1"`/`"3"`/`"10"`/`"+Inf"` 或 `<1s`/`<3s`/`<10s`/`≥10s`）；既有 `ai_guard_requests_total` 等计数器名不改。
+2. **审计 / CORS**：写明客户端可发 `X-Page-Path` / `X-Page-Title`，Guard 写入审计 `pagePath`/`pageTitle`；未发时回退 API path；CORS 已放行这三头（含 `X-User-Id`，对齐 **S19**）。前端是否已发头见 **S28**，本项不要求改前端。
+3. **风控**：如实写 **S15**——无效 `x-client-token` 按 `clientId` 聚合达阈后对该失败路径返回 **403** / `client_token_bruteforce`；**不得**把文末「自动封禁与冷却」整项标成已完成（须保持 `- [ ]`）。
+4. **近似缓存**：写明 `answer/generate` 存在非个性化近似缓存代码路径，由 `AI_APPROX_CACHE_ENABLED` 控制且代码默认未开启（`false`/未设）；命中/失效审计 reason 点名 `approx_cached_answer` / `approx_cache_invalidated` 即可；**不得**写成默认已开启或跨用户个性化复用。公开文档不写利用步骤。
+
+**不做**：改任何运行时代码或默认值；打开生产近似缓存（**S32**）；实现完整自动封禁/冷却（待决 **S31**）；实现用户/角色配额；抢做 **S30** 的 `.env.example` / 部署 §3 键补齐（本项白皮书可点名变量，三方一致由 S30 收口）。
+
+**residual**：WAF、成本告警、审计报表、用户/角色/月配额仍未完成。完整封禁键策略见 S31。
+
+**测法**：`node:test`；建议扩展 `backend/src/tests/security-ai-guard-doc.test.js`（与 **S8/S11/S14** 同文件）。`fs.readFileSync` 仓库根 `docs/security-ai-guard.md`（UTF-8）；按 ATX 切出 `## 5.` / `### 5.4` / `## 7.` / 文末 `- [x]`/`- [ ]` 清单。对照只读：`ai-guard.js` 的 `getMetrics` / `latencyBuckets` / `corsOptions.allowedHeaders` / `client_token_bruteforce`；`answer-approx-cache.js` 的 `isApproxCacheEnabled`（未设/`false` → `false`）。禁止连 Redis / 发 HTTP / 调用 `createAiGuard().middleware` 作为本表 PASS（运行时已由 §2.46 / §2.57 / §2.58 / §2.65 覆盖）。`it()` 标题须包含下表 ID。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| UT-DOC-ALIGN-01 | §7 / 指标：写明 `ai_guard_latency_bucket` 四档已导出 | 前置：切出 `## 7.` 至下一 `##`（或全文指标相关段）；检索 `ai_guard_latency_bucket` / `latency` / `getMetrics`；对照 **S21** §2.58。 | 1. 文档出现精确子串 `ai_guard_latency_bucket`（或同段写明 `getMetrics` 已导出 latency 四档）；<br>2. 须能判定四档边界：`le="1"`/`"3"`/`"10"`/`"+Inf"` **或** `<1s`/`<3s`/`<10s`/`≥10s`（至少覆盖四档语义）；<br>3. 可点名 **S21**；**不得**仅写「有延迟指标」而无四档可解析表述。 |
+| UT-DOC-ALIGN-02 | 既有计数器名不改：仍出现 `ai_guard_requests_total` | 前置：同 UT-DOC-ALIGN-01；检索 `ai_guard_requests_total` / `ai_guard_tokens_total` / `ai_guard_errors_total` / `ai_guard_rejections_total`。 | 1. 文档或 §7 指标段仍承认既有计数器名至少含精确子串 **`ai_guard_requests_total`**；<br>2. **不得**把既有计数器改名为别的系列（如把 `ai_guard_requests_total` 说成已废弃并只留 latency）；<br>3. 与 §2.47 `UT-METRICS-*` / **MON-01** 同向：S29 只补文档，不暗示运行时改名。 |
+| UT-DOC-ALIGN-03 | 审计：`X-Page-Path` / `X-Page-Title` → `pagePath` / `pageTitle` | 前置：全文检索 `X-Page-Path`、`X-Page-Title`、`pagePath`、`pageTitle`；对照 **S19** §2.57。 | 1. 文档写明客户端可发 `X-Page-Path` 与 `X-Page-Title`（精确头名，大小写与 CORS 名单风格一致即可）；<br>2. 同语境写明 Guard 写入审计字段 `pagePath` / `pageTitle`（camelCase）；<br>3. 可点名 **S19**；**不得**把页头说成鉴权凭据（缺头单独导致 401/403）。 |
+| UT-DOC-ALIGN-04 | 未发页头时 `pagePath` 回退 API path | 前置：同 UT-DOC-ALIGN-03；检索「回退 / 未发 / 缺省 / `req.path` / API path」。 | 1. 文档明确：未发（或空）`X-Page-Path` 时审计 `pagePath` 回退为 API path（可写 `req.path` / `/api/chat` 类示例）；<br>2. 与 UT-AUDIT-PAGE-03 residual 同向；<br>3. **不得**要求文档宣称前端已必发页头（前端发头属 **S28**，本表不锁前端）。 |
+| UT-DOC-ALIGN-05 | CORS 已放行页头三件套 | 前置：检索 `CORS` / `allowedHeaders` / `X-Page-Path` / `X-Page-Title` / `X-User-Id`；对照 §2.11 `UT-CORS-01`/`05`。 | 1. 文档写明 CORS 已放行 `X-Page-Path`、`X-Page-Title`、`X-User-Id`（三头均出现）；<br>2. 可与审计段同段或分写；<br>3. **不得**暗示缺这三头会导致浏览器预检失败仍属「未放行」现状（现状已放行）。 |
+| UT-DOC-ALIGN-06 | 风控：S15 无效 token 按 `clientId` 聚合达阈 → 403 / `client_token_bruteforce` | 前置：全文检索 `client_token_bruteforce` / `invalid_client_token` / `clientId` / `x-client-token`；对照 **S15** §2.46。 | 1. 文档如实写：强制验签路径上无效 `x-client-token` 失败计数按 **`clientId`** 聚合（不得暗示按每次可变 `signature` 分桶）；<br>2. 达阈后对该失败路径返回 HTTP **403**，审计 `reason === 'client_token_bruteforce'`（可写未达阈仍为 401 / `invalid_client_token`）；<br>3. 可点名 **S15**；本行只锁文档措辞，不发真实 401/403 请求。 |
+| UT-DOC-ALIGN-07 | 文末「自动封禁与冷却」不得标为已完成 | 前置：切出文末 checklist；定位含「自动封禁」「冷却」的条目；对照 backlog S29 ③ 与 `UT-DOC-GUARD-10`。 | 1. 含「自动封禁与冷却」语义的条目必须为 **`- [ ]`**，**不得**为 `- [x]`；<br>2. **不得**因已写 S15 部分风控就把该整项勾成完成；<br>3. 允许正文注明「已有 client token 达阈 403，完整封禁/冷却另见 S31」类限定，但勾选仍为未完成。 |
+| UT-DOC-ALIGN-08 | 近似缓存：点名 `AI_APPROX_CACHE_ENABLED` 且默认关闭 | 前置：切出 `### 5.4` 与/或 `## 7.` / 全文；检索 `AI_APPROX_CACHE_ENABLED`；对照 `isApproxCacheEnabled`（`answer-approx-cache.js`）。 | 1. 文档出现精确子串 `AI_APPROX_CACHE_ENABLED`；<br>2. 同一段落或相邻句写明代码默认 **未开启**（须能匹配 `默认` + `false` / 「未设」关闭 / 「非 `true`/`1` 关闭」之一）；<br>3. 写明作用于 `answer/generate`（或解析生成）的**非个性化**近似缓存路径；**不得**写「默认已开启」。 |
+| UT-DOC-ALIGN-09 | 近似缓存：命中/失效 reason 点名 | 前置：同 UT-DOC-ALIGN-08；检索 `approx_cached_answer` / `approx_cache_invalidated`。 | 1. 文档至少点名命中审计 reason **`approx_cached_answer`** 与失效 reason **`approx_cache_invalidated`**；<br>2. 可与精确 `cached_answer` 对照区分；<br>3. 本行不要求展开 S27 键归一化/门槛算法细节（那些属 §2.65）。 |
+| UT-DOC-ALIGN-10 | 禁止写成跨用户个性化复用或默认全开 | 前置：全文扫描「个性化」「跨用户」「默认开启」「默认打开」与近似缓存语境。 | 1. **不得**声称近似缓存默认跨用户 / 个性化请求可共享命中；<br>2. **不得**无「运维打开 / `AI_APPROX_CACHE_ENABLED=true`」限定时写「近似缓存已默认开启」；<br>3. 允许写「仅非个性化 + 开关打开后才可命中」（与 S27 同向）。 |
+| UT-DOC-ALIGN-11 | 对照代码：latency / 页头 CORS / S15 reason / `isApproxCacheEnabled` 默认 false | 前置：只读 `ai-guard.js`（`getMetrics`、`latencyBuckets`、`allowedHeaders`、`client_token_bruteforce`）与 `answer-approx-cache.js` `isApproxCacheEnabled`；**不**要求改代码。 | 1. `getMetrics` 输出路径含 `ai_guard_latency_bucket`（或 `latencyBuckets` 四档拼装）；`corsOptions.allowedHeaders` 含 `'X-Page-Path'`/`'X-Page-Title'`/`'X-User-Id'`；源码含 `client_token_bruteforce`；<br>2. `isApproxCacheEnabled`：`raw == null` → `false`，仅 `true`/`1` 为开；<br>3. 本行证明文档应对齐的代码事实；文档 FAIL 时不得以「先改代码默认 / 先开生产开关」为修法。 |
+| UT-DOC-ALIGN-12 | 不做：不改运行时 / 不抢 S30 / 不实现完整封禁 | 前置：只读本小节与 backlog S29 **不做**；对照 `AI_REQUIRE_SIGNED_HEADERS ?? 'false'` 与 `isApproxCacheEnabled`。 | 1. PASS **不**要求改 `ai-guard.js` / `answer-approx-cache.js` 默认值，或把 `AI_APPROX_CACHE_ENABLED` 默认改 `true`；<br>2. **不**要求本表补齐 `.env.example` / 部署 §3（属 **S30**）；**不**要求打开生产近似缓存（**S32**）；<br>3. **不**要求实现完整自动封禁/冷却（**S31**）或用户/角色配额。 |
+| UT-DOC-ALIGN-13 | residual：WAF/告警/报表/配额未完成；公开文档无利用步骤 | 前置：只读 backlog S29 residual；文末清单；扫描文档代码块（合取 `UT-DOC-GUARD-11`）。 | 1. **WAF**、**成本告警**、**审计**可视化/报表、用户/角色/月配额仍为未勾选或正文标明未完成；<br>2. 完整封禁键策略属 **S31**，本表 PASS **不**要求实现；<br>3. 文档仍**不得**给出可复现伪造 HMAC/重放/撞 token 配方（允许算法名、头名、reason 名列表）。 |
+| UT-DOC-ALIGN-14 | 与 S8/S11/S14/S19/S21/S27/S30 分界 | 前置：只读 §2.33 / §2.36 / §2.45 / §2.46 / §2.57 / §2.58 / §2.65 与 backlog S29/S30。 | 1. PASS **不**以签名默认 / 用户·角色配额 / 月配额措辞为唯一断言（那些属 S8/S11/S14）；<br>2. PASS **不**发 mock 请求锁 S15/S19/S21/S27 运行时（那些已有专表）；本表 = 白皮书补齐四块现状措辞；<br>3. `AI_APPROX_CACHE_ENABLED` 三方一致（example + 部署 §3）属 **S30**；本表只要求白皮书点名变量与默认关语义。 |
+
 ---
 
 ## 3. 安全防护与集成测试用例 (Security & Integration)

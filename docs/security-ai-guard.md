@@ -43,6 +43,7 @@
 - **威胁**：任意客户端伪造请求直接消耗模型额度。
 - **策略**：当 `AI_REQUIRE_SIGNED_HEADERS=true` 时，请求必须携带 `X-Client-Id`、`X-Client-Token`、`X-Signature` 等签名头（有登录会话也不例外，见 **B31**）。
 - **结果**：开关打开后，缺头或验签失败直接 `401`（如 `Missing AI auth headers`）。
+- **部分风控（S15）**：强制验签路径上，无效 `x-client-token` 的失败计数按 **`clientId`** 聚合（不按每次可变 `signature` 分桶）。未达阈仍返回 `401` / `invalid_client_token`；达阈后对该失败路径返回 HTTP **403**，审计 `reason === 'client_token_bruteforce'`。完整「自动封禁与冷却」另见待决 **S31**，文末清单保持未完成。
 
 ### 4.2 请求重放
 
@@ -81,8 +82,8 @@
 ### 4.6 事后不可追踪
 
 - **威胁**：攻击发生后无法定位具体调用方和触发原因。
-- **策略**：所有 allow/reject 决策写入 NDJSON 审计日志。
-- **结果**：可按 requestId / clientId / reason 做复盘和告警。
+- **策略**：所有 allow/reject 决策写入 NDJSON 审计日志；客户端可发 `X-Page-Path` / `X-Page-Title`（页上下文，**不是**鉴权凭据，缺头不单独导致 401/403），Guard 写入审计字段 `pagePath` / `pageTitle`（**S19**）。未发或空 `X-Page-Path` 时审计 `pagePath` 回退为 API path（如 `req.path` / `/api/chat`）；前端是否主动附带页头见 **S28**。CORS `allowedHeaders` 已放行 `X-Page-Path`、`X-Page-Title`、`X-User-Id`。
+- **结果**：可按 requestId / clientId / reason / pagePath 做复盘和告警。
 
 ---
 
@@ -127,7 +128,7 @@
 
 > 说明：AI 路由仍优先校验 `Authorization: Bearer <token>`（登录票或换票票）。仅当 `AI_REQUIRE_SIGNED_HEADERS=true`（验签开关打开）时，Guard 才对已登录请求强制 HMAC，形成「身份 + 签名」双重验证；代码未设置该变量时仍回退 `false`，有会话可无 HMAC 头进入后续限流/业务（具体 200/SSE 仍依赖 Key/权限）。生产 PM2（`ecosystem.config.example.cjs` 的 `env` 与 `env_production`）将该变量设为 `true`（**B32**），本白皮书不改代码默认值。
 
-### 5.4 回答缓存（精确哈希 vs SQLite，二选一）
+### 5.4 回答缓存（精确哈希 vs SQLite，二选一；近似缓存默认关）
 
 Guard **不再**对 AI 路由做进程内响应短接。
 
@@ -135,6 +136,7 @@ Guard **不再**对 AI 路由做进程内响应短接。
 |---|---|---|
 | `POST /api/chat` | 无 | 必须是 SSE。禁止缓存命中后 `res.json`（协议会错乱）。 |
 | `POST /api/problems/:id/answer/generate` | SQLite `details.answer` | 题已有非空解析且未 `force` 时 `finalize({ reason: 'cached_answer' })` 后返回 JSON。 |
+| `POST /api/problems/:id/answer/generate` | 非个性化近似缓存（可选） | 代码路径存在；由 `AI_APPROX_CACHE_ENABLED` 控制，代码默认未开启（`false`/未设，或非 `true`/`1` 时关闭）。仅覆盖非个性化请求，**不得**跨用户个性化复用。命中审计 reason：`approx_cached_answer`；失效：`approx_cache_invalidated`。生产是否打开属运维（**S32**）。 |
 
 已删除的 `semanticCache` **不是**语义相似缓存，key 本就是精确哈希：
 
@@ -142,7 +144,7 @@ Guard **不再**对 AI 路由做进程内响应短接。
 sha256Hex(`${method}:${path}:${JSON.stringify(body)}`)
 ```
 
-同一路径下只有完全相同的 JSON body 才会命中。它与 SQLite 题解缓存并存时会双源、过期不一致，故只保留 SQLite。
+同一路径下只有完全相同的 JSON body 才会命中。它与 SQLite 题解缓存并存时会双源、过期不一致，故只保留 SQLite。近似缓存与上述精确/`cached_answer` 路径分离，默认关闭，不改变现网精确缓存语义。
 
 ---
 
@@ -188,8 +190,9 @@ sha256Hex(`${method}:${path}:${JSON.stringify(body)}`)
 - 超时：`AI_UPSTREAM_TIMEOUT_MS`、`AI_SSE_IDLE_TIMEOUT_MS`
 - 限流：`AI_RATE_LIMIT_CLIENT_PER_MINUTE`、`AI_RATE_LIMIT_CLIENT_PER_HOUR`、`AI_RATE_LIMIT_IP_PER_MINUTE`（有 Redis 时 `rl:*` INCR，**B51**）
 - 并发：`AI_MAX_CONCURRENCY_PER_CLIENT`（有 Redis 时 `cc:` INCR，**B52**）
-- 审计记录：同时记录 `requestId`、`clientId`、`userId` 及其关联行动标识。
-- 指标导出：`GET /api/metrics` 默认可匿名拉取 Prometheus 文本；可选配置 `AI_METRICS_TOKEN`（非空时须 `Authorization: Bearer <同值>`，未设或空串行为不变）。生产是否设令牌与网络层隔离属运维，不强制。
+- 审计记录：同时记录 `requestId`、`clientId`、`userId` 及其关联行动标识；页上下文字段见 **§4.6**（`pagePath` / `pageTitle`）。
+- 指标导出：`GET /api/metrics` 默认可匿名拉取 Prometheus 文本；可选配置 `AI_METRICS_TOKEN`（非空时须 `Authorization: Bearer <同值>`，未设或空串行为不变）。生产是否设令牌与网络层隔离属运维，不强制。`getMetrics` 已导出既有计数器 `ai_guard_requests_total` / `ai_guard_tokens_total` / `ai_guard_errors_total` / `ai_guard_rejections_total`（名不改），并追加 `ai_guard_latency_bucket` 四档（**S21**）：`le="1"`（`<1s`）、`le="3"`（`<3s`）、`le="10"`（`<10s`）、`le="+Inf"`（`≥10s`）。
+- 近似缓存开关：`AI_APPROX_CACHE_ENABLED`（作用于 `answer/generate` 非个性化近似缓存；代码默认关闭，未设或非 `true`/`1` 时关闭；见 **§5.4**）。
 
 ---
 
@@ -226,6 +229,6 @@ sha256Hex(`${method}:${path}:${JSON.stringify(body)}`)
 - [x] 有 Redis 时日配额计数走 Redis（`q:` 日键，**S13**）；无 Redis 回退内存 Map
 - [ ] 配额完全态（用户/角色配额、月配额等仍未完成；日计数已见上条）
 - [ ] 接入 WAF / 网关层 Bot 防护与 IP 信誉库
-- [ ] 自动封禁与冷却机制（命中风控规则后自动拉黑）
+- [ ] 自动封禁与冷却机制（命中风控规则后自动拉黑；已有无效 client token 按 clientId 达阈 403/`client_token_bruteforce`（**S15**），完整封禁/冷却另见 **S31**）
 - [ ] 成本告警闭流（80% 预警，100% 熔断并通知）
 - [ ] 审计可视化报表（按用户/角色成本分析）
