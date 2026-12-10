@@ -116,7 +116,7 @@ describe('ProblemList coverage (E151)', () => {
       (b.textContent || '').includes('题二'),
     )
     expect(buttons.length).toBeGreaterThan(0)
-    buttons[0].click()
+    buttons[0]!.click()
     await nextTick()
     expect(store.problemId).toBe(102)
 

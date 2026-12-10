@@ -13,8 +13,8 @@ vi.mock('@/monitoring', () => ({
   captureApiTiming: vi.fn(),
 }))
 
-const routerPush = vi.fn(async () => undefined)
-const routerReplace = vi.fn(async () => undefined)
+const routerPush = vi.fn<(...args: unknown[]) => Promise<undefined>>(async () => undefined)
+const routerReplace = vi.fn<(...args: unknown[]) => Promise<undefined>>(async () => undefined)
 const routerState = { path: '/settings' }
 
 vi.mock('@/router', () => ({

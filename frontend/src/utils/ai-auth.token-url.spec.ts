@@ -42,7 +42,7 @@ const stubTokenFetch = () =>
 /** 从首次换票 fetch 调用解析 body 与 URL pathname。 */
 const parseTokenCall = (fetchSpy: ReturnType<typeof stubTokenFetch>) => {
   expect(fetchSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
-  const [url, init] = fetchSpy.mock.calls[0]
+  const [url, init] = fetchSpy.mock.calls[0]!
   const pathname = urlPathname(url)
   const method = String((init as RequestInit | undefined)?.method || '').toUpperCase()
   const headers = (init as RequestInit | undefined)?.headers as Record<string, string> | undefined
@@ -132,7 +132,7 @@ describe('S7 换票 URL / 签名 path 对齐 (ai-auth)', () => {
 
     const { pathname, body } = parseTokenCall(fetchSpy)
     expect(pathname).toBe(SIGN_PATH)
-    expect(String(fetchSpy.mock.calls[0][0])).not.toContain('/api/api/auth/token')
+    expect(String(fetchSpy.mock.calls[0]![0])).not.toContain('/api/api/auth/token')
 
     const { ts, nonce, bodyHash, signature } = body
     expect(signature).toBe(hmacHex(SECRET, `${ts}.${nonce}.POST.${SIGN_PATH}.${bodyHash}`))
@@ -191,7 +191,7 @@ describe('S7 换票 URL / 签名 path 对齐 (ai-auth)', () => {
     const token = await fetchAiSessionToken('web', SECRET)
     expect(token).toBe(TOKEN)
     expect(typeof token).toBe('string')
-    expect(urlPathname(fetchSpy.mock.calls[0][0])).toBe(SIGN_PATH)
+    expect(urlPathname(fetchSpy.mock.calls[0]![0])).toBe(SIGN_PATH)
   })
 
   it('UT-FE-TOKEN-URL-10: 不做：不改 AI 路由六头注入（B33 分界）', async () => {
