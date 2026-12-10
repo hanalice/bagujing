@@ -61,7 +61,7 @@ if [[ ! -f "${ENV_FILE}" ]]; then
   echo "错误：缺少 ${ENV_FILE}。请先完成 ECS 初始化并填写真实密钥。" >&2
   exit 1
 fi
-if grep -q 'CHANGE_ME_' "${ENV_FILE}"; then
+if grep -Eq '^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=.*CHANGE_ME_' "${ENV_FILE}"; then
   echo "错误：${ENV_FILE} 仍包含未替换的 CHANGE_ME_ 占位符，已中止发版。" >&2
   exit 1
 fi
