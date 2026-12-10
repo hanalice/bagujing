@@ -194,7 +194,7 @@ describe('S3 助教回传最近 6 轮 messages', () => {
       {}
     )
     expect(payload.messages.every((item) => item.role === 'user' || item.role === 'assistant')).toBe(true)
-    expect(payload.messages.some((item) => item.role === 'system' || item.role === 'tool')).toBe(false)
+    expect(payload.messages.some((item) => (item.role as string) === 'system' || (item.role as string) === 'tool')).toBe(false)
     expect(payload.messages.every((item) => typeof item.content === 'string')).toBe(true)
   })
 
@@ -205,7 +205,7 @@ describe('S3 助教回传最近 6 轮 messages', () => {
     }))
     const payload = buildChatHistoryPayload(history, '新消息', {})
     expect(payload.messages).toHaveLength(6)
-    expect(payload.messages.some((item) => item.role === 'summary' || item.content.startsWith('对话摘要'))).toBe(false)
+    expect(payload.messages.some((item) => (item.role as string) === 'summary' || item.content.startsWith('对话摘要'))).toBe(false)
     for (const mark of ['M1', 'M2', 'M3', 'M4', 'M5', 'M6']) {
       expect(payload.messages.find((item) => item.content === mark)).toBeTruthy()
     }
