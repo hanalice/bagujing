@@ -1,4 +1,5 @@
-# 全栈质量门禁：与本地 scripts/qa-report.sh 同一入口。
+# 全栈质量门禁：测试与覆盖率走 scripts/qa-report.sh。
+# 前端 vue-tsc 在安装依赖后单独一步，与 deploy 的 npm run build 使用同一条命令；不写入 qa-report.sh。
 # 报告不入库；本次运行写入 Job Summary，并作为 Artifact 上传。
 name: QA
 
@@ -56,6 +57,10 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
+
+      - name: 前端类型检查
+        working-directory: frontend
+        run: npm run type-check
 
       - name: 运行全栈质量门禁
         run: ./scripts/qa-report.sh
