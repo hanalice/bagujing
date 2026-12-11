@@ -153,6 +153,10 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S30 | fix | scan | auto | todo | 180 | high | 三方对齐 AI_APPROX_CACHE_ENABLED：.env.example + 部署文档 §3 + 白皮书一句（默认 false） |
 | S32 | feat | scan | manual | todo | 190 | high | 生产打开 AI_APPROX_CACHE_ENABLED（运维，禁止改代码默认 false） |
 | V2 | fix | osv | auto | todo | 200 | high | 升级 frontend/package-lock.json 的 axios 1.13.4→1.20.0；最高 CVSS 8.7；运行时直接依赖；父级 frontend；闭包允许跟着动 asynckit、call-bind-apply-helpers、combined-stream、delayed-stream、dunder-proto、es-define-property、es-errors、es-object-atoms、es-set-tostringtag、follow-redirects、form-data、function-bind、get-intrinsic、get-proto、gopd、has-symbols、has-tostringtag、hasown、math-intrinsics、mime-db、mime-types、proxy-from-env；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一 |
+| S33 | fix | user | assist | split |  |  | 已拆为 S331 / S332 / S333 |
+| S331 | fix | user | auto | waiting_ack | 210 | high | RUM：index.html 改 %VITE_RUM_ENDPOINT% / %MODE% 注入；endpoint 空则不加载 SDK；启用时 env 按 MODE 映射（production→prod，否则 local） |
+| S332 | fix | user | auto | todo | 220 | low | RUM：VITE_RUM_ENDPOINT 纳入 frontend/.env.example 与部署文档 §3（E17 三方一致；默认空=禁用） |
+| S333 | fix | user | manual | todo | 230 | high | 生产宿主注入 VITE_RUM_ENDPOINT 并重建前端（运维，禁止把真实 endpoint 写入仓库） |
 
 
 ---
@@ -595,6 +599,24 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 - **不做**：不改业务代码，不跨主版本，不改 `qa.yml` 和月扫工作流，不升级闭包之外的包，不把月报其它包一并升掉。
 - **residual**：父级范围装不进的公告留在月报。本项门禁失败不改去升别的包。
 
+### S331
+
+- **做**：改 `frontend/index.html` 内联阿里云 RUM 片段：①`endpoint` 改为 Vite HTML 占位 `%VITE_RUM_ENDPOINT%`（不得再写死现网 URL）；②`env` 不得写死 `'prod'`，改为由 `%MODE%` 映射——`production`→`prod`，其余→`local`（可用极短内联表达式，禁止引入新构建插件除非现有 Vite HTML 替换不够用）；③替换后 `endpoint` 为空/仅空白时**不得**插入或请求 `sdk.rum.aliyuncs.com`（dev / e2e / 未配置即禁用）。可在 `frontend/src` 增加只读 `import.meta.env.VITE_RUM_ENDPOINT` 访问形（薄封装即可），供单测与后续 E17 对齐，**不以**该封装替代 HTML 门控。单测 `it()` 标题含用例 ID：源码无字面 `env: 'prod'`；含 `%VITE_RUM_ENDPOINT%`；空 endpoint 变换后 HTML 不含 RUM SDK URL；有 endpoint + `mode=production` 时出现 SDK 且 env 为 prod；有 endpoint + 非 production mode 时 env 为 local。可同步 `docs/test_cases.md`。
+- **不做**：改 Sentry / `frontend/src/monitoring` 既有行为；改 collectors/tracing 开关语义；改 `qa.yml`；在公开文档或单测夹具中粘贴完整现网 endpoint 查询串（可用占位符/打码）；抢做 **S332** 的 `.env.example` / 部署 §3；写入或提交被 gitignore 的 `frontend/.env.production` / `.env`（生产填值属 **S333**）；本项 PR **不**保证现网生产构建仍启用 RUM。
+- **residual**：合入后若宿主未配 `VITE_RUM_ENDPOINT`，生产 RUM 会静默停报——由 **S333**（manual）收口。历史已写入 prod 桶的 dev/e2e 脏数据清理属运维，不塞本项。可选 `VITE_RUM_ENV` 覆盖 MODE 映射、按环境拆多套 endpoint 另开条目。
+
+### S332
+
+- **做**：把 `VITE_RUM_ENDPOINT` 纳入 E17 三方一致：①`frontend/.env.example` 增加该键，**默认留空**，注释写明留空则禁用 RUM（与 S331 空 endpoint 不加载一致）；②`docs/deployment-and-operations.md` §3 前端表增加同行，说明默认空=禁用、生产构建须由运维在宿主 `frontend/.env.production`（或 CI 注入同名键）填写（对齐现有 `cp .env.example → .env.production` 流程，**不**要求把真实 endpoint 写入仓库）。单测：E17 风格锁三方均出现该键名；既有 `VITE_SENTRY_*` 等行不破。若 E17 现行扫描只认 `frontend/src/**` 的 `import.meta.env.<名>`，允许补一行只读访问形（优先复用 S331 已加封装），**不得**为凑绿删掉 `index.html` 的 `%VITE_RUM_ENDPOINT%`，**不得**放宽/删改 E17 其它断言。
+- **不做**：改 RUM 加载/门控逻辑（属 **S331**）；把代码默认改成「无键也加载」；要求非生产必须上报；改 `qa.yml`；在 example/文档粘贴完整现网 endpoint；代做 **S333** 生产宿主填值。
+- **residual**：生产是否填写并恢复上报见 **S333**（manual）。控制台侧过滤历史脏数据不在本项。
+
+### S333
+
+- **做**：在已部署/发版宿主为前端生产构建注入非空 `VITE_RUM_ENDPOINT`（写入本机 `frontend/.env.production` 或 CI/PM2 等价 env；值取自改前 `index.html` 内联 endpoint；**不**提交进 git），再执行生产前端构建/发布，使 RUM 在 production 模式重新启用。可按部署文档 `cp .env.example → .env.production` 后填值。
+- **不做**：改仓库代码默认或把真实 endpoint 写进 `.env.example`/公开文档；改 S331 门控逻辑；改 `qa.yml`。
+- **residual**：未注入的环境保持禁用（与空 endpoint 一致）。历史脏数据清理另办。
+
 ## 修订记录
 
 
@@ -699,3 +721,6 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-07 | S28 旁路待手合：助教/解析 AI 请求附带 X-Page-Path 与 X-Page-Title（对齐 S19 residual）（risk=high Draft） |
 | 2026-12-08 | S28 完成：助教/解析 AI 请求附带 X-Page-Path 与 X-Page-Title（对齐 S19 residual）（PR #132 已合入） |
 | 2026-12-09 | S29 完成：对齐 security-ai-guard.md：latency 分档、页头审计、S15 部分风控、近似缓存默认关 |
+| 2026-12-11 | 人/机拆 S33：父项 split；S331 auto+high（HTML %VITE_RUM_ENDPOINT%/%MODE% 注入+空则禁用）；S332 auto+low（.env.example+部署 §3 E17 对齐） |
+| 2026-12-11 | 人/机改版 S33 拆条：按评 A 否决 1–4 抽出 S333 manual（生产宿主注入 endpoint）；S331 不再要求写入被 ignore 的 `.env.production` |
+| 2026-12-11 | S331 旁路待手合：RUM：index.html 改 %VITE_RUM_ENDPOINT% / %MODE% 注入；endpoint 空则不加载 SDK；启用时 env 按 MODE 映射（production→prod，否则 local）（risk=high Draft） |

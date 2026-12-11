@@ -2698,3 +2698,27 @@ Prompt 内容来自数据库，不能只依赖客户端 `AI_MAX_INPUT_CHARS` 防
 | UT-FE-PAGE-09 | 不强制附带 X-User-Id | 前置：同 UT-FE-PAGE-01；已登录或匿名均可；调用 AI 路径 `getHeaders`。 | 1. 返回头**可以**不含 `X-User-Id` / `x-user-id`（缺省不 FAIL）；<br>2. 若实现额外带了该头，本行仍 PASS，但**不得**以「必须发送 X-User-Id」为 FAIL 条件；<br>3. 两页头仍须存在（与 UT-FE-PAGE-01 合取）。 |
 | UT-FE-PAGE-10 | 空 document.title 时仍发 X-Page-Title 键（可空串） | 前置：`document.title = ''`；Router `/assistant`；`getHeaders('POST', '/api/chat', { message: 'empty-title' })`。 | 1. 头集合仍含 `X-Page-Title` 键，值为 `''`（或实现写空串；不得因空 title 省略键导致对照困难——若实现省略键，则须在测码注释写明并改用「可读出为空」的等价断言）；<br>2. `X-Page-Path === '/assistant'` 仍非空；<br>3. 不得因空 title 抛错或拒绝发 AI 请求。 |
 | UT-FE-PAGE-11 | 页头缺失时前端仍可发出 AI 请求；页头不参与鉴权判定 | 前置：Router `/assistant`；`document.title` 可任意；对照测：A）正常 `getHeaders('POST', '/api/chat', { message: 'ok' })` 含两页头；B）仅断言本文件范围不改 `corsOptions`、不改后端 `actionName` 写死值。 | 1. A：返回头仍含两页头，调用方可用该对象直接发 `fetch`/`axios`，不因页头逻辑抛错；<br>2. B：本表不断言改动 CORS 名单或后端 `actionName`（仍为 `'AI 助手对话'` / `'生成题目解析'`，属既有 Guard）；<br>3. 测码不得以「缺页头须 401/403」或「前端缺页头须阻断发送」为 FAIL。 |
+
+### 4.13 S331 RUM：`index.html` `%VITE_RUM_ENDPOINT%` / `%MODE%` 注入与空 endpoint 禁用（`frontend/index.html`；可选 `frontend/src` 只读 `import.meta.env.VITE_RUM_ENDPOINT` 封装；Vitest 静态源码 + HTML 变换产物）
+
+对应 **S331**（`docs/backlog.md` §S331）。回归点：内联阿里云 RUM 片段写死现网 `endpoint` URL 与 `env: 'prod'`，使未配置 / `dev` / e2e 仍插入并请求 `sdk.rum.aliyuncs.com`。本项锁：①源码占位与 MODE 映射；②替换后 endpoint 空/仅空白则不加载 SDK；③启用时 `production`→`prod`、其余 MODE→`local`。门控以 HTML 变换结果为准；`frontend/src` 薄封装若存在仅供只读与后续 E17，**不得**替代 HTML 门控。夹具 endpoint 用占位符（如 `https://rum.example.test/v2`），**禁止**粘贴完整现网 endpoint 查询串。
+
+**契约要点**（断言对象）：
+
+1. `frontend/index.html` 源码：`endpoint` 为 `%VITE_RUM_ENDPOINT%`（或等价 Vite HTML env 占位写法），**不得**再出现字面量现网 `endpoint: 'https://…log.aliyuncs.com/rum/…'`；**不得**出现字面 `env: 'prod'`（含双引号等价）。
+2. `env` 由 `%MODE%` 映射：`MODE === 'production'` → RUM `env` 为 `prod`；其余 MODE（如 `development` / `test` / 自定义）→ `local`（可用极短内联表达式；禁止为凑映射另引新构建插件，除非现有 Vite HTML 替换不够用）。
+3. 经 Vite HTML env 替换（或项目导出的等价变换函数）后：若 `VITE_RUM_ENDPOINT` 未设、为 `''` 或仅空白（`trim()` 后长度为 0），产出 HTML **不得**含 `sdk.rum.aliyuncs.com`（不得插入 SDK `<script src>`，也不得保留会请求该 URL 的加载器调用）。
+4. 非空 endpoint + `mode=production`：产出 HTML 含 `sdk.rum.aliyuncs.com`，且配置对象 `env` 为 `prod`（或 `'prod'` 字面）。
+5. 非空 endpoint + 非 `production` mode：产出 HTML 含 SDK URL，且 `env` 为 `local`。
+
+**测法**：Vitest；建议 `frontend/src/monitoring/rum-index-html.spec.ts`（或 `frontend/index.rum.spec.ts`）：①`fs.readFileSync` 只读仓库 `frontend/index.html` 做源码断言；②用 Vite `createServer`/`build` 的 `transformIndexHtml`、或抽出的纯函数对 HTML 做 `%VITE_RUM_ENDPOINT%` / `%MODE%` 替换并跑门控，再断言产物字符串。`it()` 标题须包含下表 ID。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| UT-FE-RUM-01 | 源码无字面 `env: 'prod'` | 前置：只读 `frontend/index.html` UTF-8 全文（不启动浏览器、不发网）。 | 1. 源码**不**匹配字面 `env: 'prod'` 与 `env: "prod"`（允许注释中出现「参考值：'prod'」类说明，但**配置赋值**不得写死 prod）；<br>2. 若存在 RUM 配置对象，其 `env` 字段须依赖 `%MODE%` 或对 MODE 的映射表达式，而非常量 `'prod'`；<br>3. 与 backlog「env 不得写死 `'prod'`」一致。 |
+| UT-FE-RUM-02 | 源码含 `%VITE_RUM_ENDPOINT%` | 前置：同 UT-FE-RUM-01 读 `frontend/index.html`。 | 1. 全文精确含子串 `%VITE_RUM_ENDPOINT%`；<br>2. `endpoint` 赋值侧使用该占位（如 `endpoint: '%VITE_RUM_ENDPOINT%'` 或等价），**不得**再写死含 `log.aliyuncs.com/rum` 的完整现网 URL 字面量；<br>3. 测码断言字符串**不得**嵌入完整现网 endpoint 查询串作期望值（用占位/打码/「不得出现 log.aliyuncs.com/rum」负向断言）。 |
+| UT-FE-RUM-03 | 源码含 `%MODE%` 且用于 env 映射 | 前置：同 UT-FE-RUM-01。 | 1. 全文精确含子串 `%MODE%`；<br>2. `%MODE%` 出现在决定 RUM `env` 的表达式/赋值路径上（如三元：`'%MODE%' === 'production' ? 'prod' : 'local'` 或等价）；<br>3. 与 UT-FE-RUM-01 合取：无写死 `env: 'prod'`，映射输入来自 MODE 占位。 |
+| UT-FE-RUM-04 | 空 endpoint 变换后 HTML 不含 RUM SDK URL | 前置：以 `VITE_RUM_ENDPOINT=''`（或未定义）与任意 `MODE`（如 `development`）对 `index.html` 做 Vite HTML env 替换 + S331 门控变换（或调用导出的 `transformRumIndexHtml(html, { endpoint, mode })`）；读取变换后 HTML 字符串。 | 1. 产物**不含**子串 `sdk.rum.aliyuncs.com`；<br>2. 产物**不得**插入以该 URL 为 `src` 的 script 加载器调用；<br>3. 证明「endpoint 空则不加载 SDK」（dev / e2e / 未配置即禁用）。 |
+| UT-FE-RUM-05 | 仅空白 endpoint 变换后亦不含 RUM SDK URL | 前置：同 UT-FE-RUM-04，但 `VITE_RUM_ENDPOINT='   '`（或 `'\t'`）；MODE 任意。 | 1. 产物**不含** `sdk.rum.aliyuncs.com`；<br>2. 与空串同语义：仅空白视为未配置；<br>3. **不得**因空白串仍插入 SDK。 |
+| UT-FE-RUM-06 | 有 endpoint + `mode=production`：出现 SDK 且 env 为 prod | 前置：`VITE_RUM_ENDPOINT='https://rum.example.test/v2'`（占位，非现网）；`MODE='production'`（或 Vite `mode: 'production'`）；跑同一变换。 | 1. 产物含子串 `sdk.rum.aliyuncs.com`；<br>2. 产物中 RUM 配置 `env` 为 `prod`（可匹配 `env: 'prod'` / `env: "prod"` 或等价序列化）；<br>3. 产物 `endpoint` 含夹具值 `https://rum.example.test/v2`（或替换后的非空 endpoint），**不是**未替换的 `%VITE_RUM_ENDPOINT%`。 |
+| UT-FE-RUM-07 | 有 endpoint + 非 production mode：出现 SDK 且 env 为 local | 前置：同一非空夹具 endpoint；分别覆盖 `MODE='development'` 与 `MODE='test'`（或任一非 `production` 字符串）；跑变换。 | 1. 每种非 production MODE 下产物均含 `sdk.rum.aliyuncs.com`；<br>2. 配置 `env` 均为 `local`（**不是** `prod`）；<br>3. 证明映射「production→prod，否则 local」；`MODE='production'` 对照见 UT-FE-RUM-06。 |
