@@ -1,7 +1,7 @@
 # DevAsk 阿里云 ECS 部署与运维手册（Alibaba Cloud Linux 3）
 
 > 适用环境：阿里云 ECS **2核 2G / 40GB 存储 / Alibaba Cloud Linux 3.2104 LTS 64位**，支持同机多子域名项目隔离。
-> 对外访问域名：`https://devask.hanalice.net`（内部代码目录代号仍为 `bagujing`）。
+> 对外访问域名：`https://devask.hanalice.net`（内部代码目录代号仍为 `bagujing`）。登录账号需单独申请，本文不提供试用账号。
 > 发布方式：**GitHub Actions 手动一键构建打包 → 非 root `deploy` 账号推送 → ECS 零编译原子切换**。
 
 ---
