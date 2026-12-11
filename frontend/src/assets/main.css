@@ -1,7 +1,9 @@
 @import './base.css';
 
 #app {
+  /* vh 等于大视口（工具栏收起）。第二行让壳跟着当前可见高度；旧浏览器忽略不认识的 dvh。 */
   height: 100vh;
+  height: 100dvh;
   margin: 0;
   padding: 0;
   font-weight: normal;

@@ -157,6 +157,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S331 | fix | user | auto | waiting_ack | 210 | high | RUM：index.html 改 %VITE_RUM_ENDPOINT% / %MODE% 注入；endpoint 空则不加载 SDK；启用时 env 按 MODE 映射（production→prod，否则 local） |
 | S332 | fix | user | auto | done | 220 | low | RUM：VITE_RUM_ENDPOINT 纳入 frontend/.env.example 与部署文档 §3（E17 三方一致；默认空=禁用） |
 | S333 | fix | user | manual | todo | 230 | high | 生产宿主注入 VITE_RUM_ENDPOINT 并重建前端（运维，禁止把真实 endpoint 写入仓库） |
+| S34 | fix | user | auto | waiting_ack | 240 | low | iPhone/iPad 底栏不被 Safari 工具栏裁切：壳高 100dvh（vh 后备），安全区留白加在底栏 4rem 之外 |
 
 
 ---
@@ -617,6 +618,12 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 - **不做**：改仓库代码默认或把真实 endpoint 写进 `.env.example`/公开文档；改 S331 门控逻辑；改 `qa.yml`。
 - **residual**：未注入的环境保持禁用（与空 endpoint 一致）。历史脏数据清理另办。
 
+### S34
+
+- **做**：全屏壳高度改为动态视口。`#app` 先写 `height: 100vh` 再写 `height: 100dvh`（不认识 `dvh` 的浏览器忽略第二行）。`BasicLayout` 在 Tailwind `md`（≥768px，含 iPad）同样先 `calc(100vh - 2rem)` 再 `calc(100dvh - 2rem)`，保留现有 `md:my-4` 留白。底栏内容行保持 `h-16`（4rem），`padding-bottom: env(safe-area-inset-bottom, 0px)` 加在这 4rem 之外，不写进固定高度里。单测锁上述源码顺序。
+- **不做**：改内部滚动模型（`html/body/#app` 仍 `overflow: hidden`，中间 `main` 自己滚）；改路由或 tab 文案；去掉 `viewport-fit=cover`；用桌面设备模拟器当验收。
+- **residual**：桌面浏览器三种视口一样高，模拟器看不出工具栏遮挡。不认识 `dvh` 的旧浏览器仍是 `100vh`。
+
 ## 修订记录
 
 
@@ -725,3 +732,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-11 | 人/机改版 S33 拆条：按评 A 否决 1–4 抽出 S333 manual（生产宿主注入 endpoint）；S331 不再要求写入被 ignore 的 `.env.production` |
 | 2026-12-11 | S331 旁路待手合：RUM：index.html 改 %VITE_RUM_ENDPOINT% / %MODE% 注入；endpoint 空则不加载 SDK；启用时 env 按 MODE 映射（production→prod，否则 local）（risk=high Draft） |
 | 2026-12-11 | S332 完成：RUM：VITE_RUM_ENDPOINT 纳入 frontend/.env.example 与部署文档 §3（E17 三方一致；默认空=禁用） |
+| 2026-12-11 | S34 已实现、待合入：iPhone/iPad 底栏壳高改 100dvh（vh 后备），安全区留白加在底栏 4rem 之外 |

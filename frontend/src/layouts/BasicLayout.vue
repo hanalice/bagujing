@@ -48,11 +48,10 @@ const categoryTo = computed(() => ({
   <!-- md:my-4: 在 PC 端上下留白 -->
   <!-- md:shadow-2xl: 在 PC 端添加阴影，增加立体感 -->
   <!-- md:rounded-xl: 在 PC 端添加圆角 -->
-  <!-- md:h-[calc(100vh-2rem)]: 在 PC 端限制高度 -->
+  <!-- 高度在 .app-shell：手机 100%（父级 #app 为 100dvh）；md 含 iPad，先 100vh 再 100dvh，减去 my-4 -->
   <!-- overflow-hidden: 防止圆角溢出 -->
-   <!-- 外层容器固定视口为h-full -->
   <div
-    class="bg-gray-50 w-full h-full md:max-w-[1280px] md:mx-auto md:my-4 md:h-[calc(100vh-2rem)] shadow-2xl rounded-xl overflow-hidden flex flex-col relative border-x border-gray-100"
+    class="app-shell bg-gray-50 w-full md:max-w-[1280px] md:mx-auto md:my-4 shadow-2xl rounded-xl overflow-hidden flex flex-col relative border-x border-gray-100"
   >
 
     <!-- 顶部导航栏 (Header) -->
@@ -110,8 +109,9 @@ const categoryTo = computed(() => ({
       </div>
     </main>
 
-    <!-- Footer Tabbar -->
-    <nav aria-label="Tabbar" class="h-16 bg-white border-t border-gray-100 flex items-center justify-around pb-safe">
+    <!-- Footer Tabbar：4rem 内容行在上，安全区 padding 在行外，避免 border-box 把留白吃进 h-16 -->
+    <nav aria-label="Tabbar" class="bg-white border-t border-gray-100 pb-safe">
+      <div class="h-16 flex items-center justify-around">
       <!-- Home Link -->
       <RouterLink
         to="/"
@@ -131,14 +131,27 @@ const categoryTo = computed(() => ({
         <div class="i-carbon-settings text-2xl mb-1"></div>
         <span class="text-[10px] font-semibold">Settings</span>
       </RouterLink>
+      </div>
     </nav>
   </div>
 </template>
 
 <style>
-/* 适配 iPhone X 等全面屏底部小黑条 */
+/* 壳高。父级 #app 已是 100dvh；md（768px，含 iPad）再减去上下 my-4。dvh 写在 vh 后面。 */
+.app-shell {
+  height: 100%;
+}
+
+@media (min-width: 768px) {
+  .app-shell {
+    height: calc(100vh - 2rem);
+    height: calc(100dvh - 2rem);
+  }
+}
+
+/* 适配 iPhone X 等全面屏底部小黑条。加在底栏内容行之外。 */
 .pb-safe {
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 /* 开启硬件加速滚动，平滑滚动效果 */
