@@ -38,4 +38,15 @@ describe('PR Test plan', () => {
     assert.match(qa, /pull_request/);
     assert.match(qa, /check-pr-test-plan\.js/);
   });
+
+  it('UT-PR-PLAN-06: 开 PR 的脚本在 gh pr create 之前调用同一检查', () => {
+    const sandbox = fs.readFileSync(path.join(repoRoot, 'scripts/automation/lib/git-sandbox.sh'), 'utf8');
+    const monthly = fs.readFileSync(path.join(repoRoot, '.github/workflows/vulnerability-report.yml'), 'utf8');
+    const sandboxCheck = sandbox.indexOf('check-pr-test-plan.js');
+    const sandboxCreate = sandbox.indexOf('gh pr create');
+    const monthlyCheck = monthly.indexOf('check-pr-test-plan.js');
+    const monthlyCreate = monthly.indexOf('gh pr create');
+    assert.ok(sandboxCheck >= 0 && sandboxCheck < sandboxCreate);
+    assert.ok(monthlyCheck >= 0 && monthlyCheck < monthlyCreate);
+  });
 });

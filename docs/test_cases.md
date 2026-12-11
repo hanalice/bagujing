@@ -1678,7 +1678,7 @@ C22 合入后 problems 关键字召回主路径改为 FTS（失败回退 LIKE）
 
 ### 2.60 PR Test plan 必须已执行（`backend/src/tests/pr-test-plan.test.js` → `scripts/check-pr-test-plan.js`；`qa.yml` 在 pull_request 上调用）
 
-只检查 `## Test plan` 到下一个二级标题之间的勾选。其它小节里的 `- [ ]`（例如周扫待决）不算。空勾、没有该节、或节内没有任何条目，检查失败。
+只检查 `## Test plan` 到下一个二级标题之间的勾选。其它小节里的 `- [ ]`（例如周扫待决）不算。空勾、没有该节、或节内没有任何条目，检查失败。`qa.yml` 在 `pull_request` 上调用；日修/周扫/拆条（`git-sandbox.sh`）与月报工作流在 `gh pr create` 之前调用同一脚本。`push` 到 `main` 没有 PR 正文，不在该事件上查。
 
 | ID | 用例标题 | 场景描述 | 预期结果 |
 | :--- | :--- | :--- | :--- |
@@ -1687,6 +1687,7 @@ C22 合入后 problems 关键字召回主路径改为 FTS（失败回退 LIKE）
 | UT-PR-PLAN-03 | 缺少小节或没有任何条目时失败 | 只有 Summary，或 Test plan 下没有勾选行。 | 错误分别指出缺少小节、没有任何条目。 |
 | UT-PR-PLAN-04 | 其它小节的空勾不计入 | `## 需要你拍板` 下有 `- [ ]`，Test plan 下只有 `- [x]`。 | `ok === true`。 |
 | UT-PR-PLAN-05 | qa.yml 在 pull_request 上调用本检查 | 只读 `.github/workflows/qa.yml`。 | 工作流含 `pull_request` 与 `check-pr-test-plan.js`。 |
+| UT-PR-PLAN-06 | 开 PR 前调用同一检查 | 只读 `scripts/automation/lib/git-sandbox.sh` 与 `.github/workflows/vulnerability-report.yml`。 | 两处均含 `check-pr-test-plan.js`，且该引用出现在各自文件中第一次 `gh pr create` 之前。 |
 
 ### 2.61 历史行覆盖率前后端各 ≥60% 才放行（E15）（`backend/src/tests/qa-report-coverage-gate.test.js` → `scripts/format-qa-report.js` + `scripts/qa-report.sh` + `.githooks/pre-commit` + `.github/workflows/qa.yml`）
 

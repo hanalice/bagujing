@@ -107,7 +107,7 @@ npm run dev
 发起 Pull Request 后，`.github/workflows/qa.yml` 会自动执行以下门禁，合入前须全部通过：
 
 1. **PR 提交说明校验**（`./scripts/check-pr-commit-msgs.sh`）：确保 `base...HEAD` 范围内所有 Commit 符合提交规范。
-2. **PR Test plan 校验**（`node scripts/check-pr-test-plan.js`）：PR 描述中必须包含 `## Test plan` 小节，且至少有一个已勾选并附带说明的条目（`- [x] ...`），不能遗留未执行的空勾（`- [ ]`）。
+2. **PR Test plan 校验**（`node scripts/check-pr-test-plan.js`）：PR 描述中必须包含 `## Test plan` 小节，且至少有一个已勾选并附带说明的条目（`- [x] ...`），不能遗留未执行的空勾（`- [ ]`）。日修、周扫、拆条与月报在 `gh pr create` 之前跑同一脚本；直接开 PR 时也要先对正文文件跑它。`push` 到 `main` 没有 PR 正文，不在该事件上查。
 3. **全栈质量门禁**（`./scripts/qa-report.sh`）：后端单测/Lint、前端 Vitest/Playwright 与覆盖率基线全部通过。
 4. **PR 新增行覆盖率**（`node scripts/check-diff-coverage.js`）：前后端本次新增可执行行合并行覆盖率须达到 **80%** 以上。
 5. **文档存放合规**：面向外部开发者的公开文档放于 `docs/` 根目录，内部过程记录放于 `docs/internal/`（已忽略）。详见 [`docs/README.md`](docs/README.md)。
