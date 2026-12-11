@@ -28,9 +28,8 @@ export function transformRumIndexHtml(
   const trimmed = rawEndpoint.trim()
   const mode = opts.mode == null ? '' : String(opts.mode)
 
-  let out = html
-    .replaceAll('%VITE_RUM_ENDPOINT%', trimmed)
-    .replaceAll('%MODE%', mode)
+  // 字面量全量替换。应用工程 lib 为 ES2020，这里用 split/join 保持与该目标一致。
+  let out = html.split('%VITE_RUM_ENDPOINT%').join(trimmed).split('%MODE%').join(mode)
 
   if (!trimmed) {
     out = out.replace(RUM_INLINE_SCRIPT_RE, '')
@@ -42,12 +41,4 @@ export function transformRumIndexHtml(
 /** 产物是否仍含阿里云 RUM SDK 主机名（门控断言用）。 */
 export function htmlContainsRumSdk(html: string): boolean {
   return html.includes(RUM_SDK_MARKER)
-}
-
-/**
- * 只读暴露 `import.meta.env.VITE_RUM_ENDPOINT`，供后续 E17 扫描对齐；
- * 不以本封装替代 index.html 门控。
- */
-export function getViteRumEndpoint(): string {
-  return String(import.meta.env.VITE_RUM_ENDPOINT ?? '')
 }

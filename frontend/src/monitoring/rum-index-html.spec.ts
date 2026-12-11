@@ -5,11 +5,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import {
-  getViteRumEndpoint,
-  htmlContainsRumSdk,
-  transformRumIndexHtml,
-} from './rum-index-html'
+import { getViteRumEndpoint } from './rum-env'
+import { htmlContainsRumSdk, transformRumIndexHtml } from './rum-index-html'
 
 const FRONTEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const INDEX_HTML_PATH = path.join(FRONTEND_ROOT, 'index.html')
