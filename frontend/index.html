@@ -14,9 +14,9 @@
     <script>
         !(function(c,b,d,a){c[a]||(c[a]={});c[a]=
         { 
-          endpoint: 'https://proj-xtrace-e54c2c2415e061c7bc5cc0dc319435-cn-hangzhou.cn-hangzhou.log.aliyuncs.com/rum/web/v2?workspace=default-cms-1193857402054812-cn-hangzhou&service_id=br6qiop5lo@82efff3f788f4f041d1d4',
+          endpoint: '%VITE_RUM_ENDPOINT%',
           // 设置环境信息，参考值：'prod' | 'gray' | 'pre' | 'daily' | 'local'
-          env: 'prod', 
+          env: '%MODE%' === 'production' ? 'prod' : 'local',
           // 设置路由模式， 参考值：'history' | 'hash'
           spaMode: 'history',
           collectors: {
