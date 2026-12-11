@@ -122,6 +122,7 @@ ssh -i ./devask-ecs-deploy deploy@<ECS公网IP> "chmod 640 /var/lib/bagujing/bag
 | `ECS_PORT` | 否 | 默认 `22`（若改过 SSH 端口则填写） |
 | `VITE_AI_CLIENT_ID` | 否 | 默认 `web` |
 | `VITE_SENTRY_DSN` | 否 | 可留空 |
+| `VITE_RUM_ENDPOINT` | 否 | 阿里云 RUM 上报地址。构建期写入前端页面；留空则不加载 RUM。不要写入仓库，也不要只放在 ECS 的 `.env.production` |
 
 > 后端大模型密钥（`OPENAI_API_KEY`）、`JWT_SECRET`、`AI_JWT_SECRET` 均保留在 ECS 本地，**无需**配置到 GitHub Secrets。
 

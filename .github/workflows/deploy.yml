@@ -65,6 +65,8 @@ jobs:
           VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           VITE_TRACE_PROPAGATION_TARGETS: /api
           VITE_RELEASE: ${{ github.sha }}
+          # 构建期写入 index.html。Secret 未配置时为空，RUM 保持禁用。
+          VITE_RUM_ENDPOINT: ${{ secrets.VITE_RUM_ENDPOINT }}
         run: |
           npm ci
           npm run build
