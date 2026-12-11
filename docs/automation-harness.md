@@ -274,7 +274,7 @@ flowchart TD
 | 邮件 | `scripts/automation/lib/notify-email.sh` |
 | 裁决单测 | `backend/src/tests/split-review.test.js`（`UT-SPLIT-*`） |
 | 流程单测 | `backend/src/tests/process-decide.test.js`（`UT-PROCESS-*`） |
-| PR Test plan | `scripts/check-pr-test-plan.js`（`qa.yml` 在 pull_request 上拒绝空勾） |
+| PR Test plan | `scripts/check-pr-test-plan.js`（`qa.yml` 在 pull_request 上拒绝空勾；`git-sandbox.sh` 与月报工作流在 `gh pr create` 前调用） |
 
 ---
 
@@ -292,3 +292,4 @@ flowchart TD
 | 2026-12-01 | 缺口 #12 接入 `pick-vulnerability-upgrade.sh`：日修 cron 收回队列表之后入队至多 1 条 |
 | 2026-12-01 | PR 正文的 Test plan 由 `qa.yml` 检查：空勾失败。日修、周扫、拆条、月报只在检查跑完后写 `- [x]` |
 | 2026-12-07 | 接入 `close-queue-from-merged-prs.sh`：旁支/手合 Draft 合入后按 PR 销账，避免如 V1/#120 漏写完成记录导致重复日修 |
+| 2026-12-11 | 开 PR 前也跑 Test plan 检查：`git-sandbox.sh` 与月报工作流在 `gh pr create` 之前调用 `check-pr-test-plan.js` |

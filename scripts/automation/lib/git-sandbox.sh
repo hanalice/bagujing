@@ -136,6 +136,10 @@ git_sandbox_push_pr() {
   if [ -n "$plan_file" ]; then
     body_file="$(git_sandbox_pr_body_with_plan "$msg_file" "$plan_file")"
   fi
+  # 与 qa.yml 同一份 Test plan 检查。push 到 main 没有 PR 正文，不在那个事件上跑。
+  if [ "$do_push" = "1" ] || [ -n "$plan_file" ]; then
+    node "$(git rev-parse --show-toplevel)/scripts/check-pr-test-plan.js" "$body_file"
+  fi
   if [ "$do_push" = "1" ]; then
     git push -u origin "$WORK_BRANCH"
     echo "🚀 已推送分支 $WORK_BRANCH"
