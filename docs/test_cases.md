@@ -10,7 +10,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **回归（单元 / 契约）** | 既有行为不被改动破坏；每次都全量重跑 | §2、§3 | `qa-report.sh` 第 1、3 步（`backend npm test`、`frontend npm test`）：pre-commit、qa.yml（PR 与 push main） | qa-report FAIL，门禁非 0 |
 | **回归（端到端，mock）** | 页面主链路在 mock 后端下可用 | §4.1（已实现 5 条，其余登记未实现） | `frontend npm test` 内，随回归执行 | 同上 |
-| **静态检查** | 后端 ESLint 无 error | §2.16 | `qa-report.sh` 第 2 步；前端 lint 不入门禁（UT-QA-LINT-04） | 后端 lint error 则门禁非 0 |
+| **静态检查** | 后端 ESLint 无 error；前端 `vue-tsc --build` 零错误 | §2.16、`FE-STATIC-01` | 后端 lint：`qa-report.sh` 第 2 步。前端 lint 不入该脚本（UT-QA-LINT-04）。前端类型检查：`qa.yml` 在安装前端依赖之后执行 `npm run type-check` | 后端 lint error 或类型错误则对应检查非 0 |
 | **数据完整性** | `ai_clients`、`ai_audit_logs` 表结构可读 | `backend/scripts/verify-db.js` | `qa-report.sh` 第 4 步；CI 跳过 | 本机 FAIL 则门禁非 0 |
 | **覆盖率** | 历史 Lines 门槛（E15）、PR 新增行（E16） | §2.40、§2.61–2.63 | `qa-report.sh` 第 5–6 步；qa.yml PR 步骤 | Lines 低于门槛或 PR 新增行 < 80% 则 FAIL |
 | **冒烟（真实全栈）** | 真实后端 + `dist` + LLM 桩，不 mock 业务接口，验证登录、列表、详情、助教、越权链路 | §2.64 | **不在**默认门禁；手动 `smoke.yml`；发布前 `deploy.yml` 前置 job（待确认） | 冒烟 FAIL 则不发布（发布接线生效后） |
