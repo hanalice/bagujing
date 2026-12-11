@@ -2747,3 +2747,13 @@ Prompt 内容来自数据库，不能只依赖客户端 `AI_MAX_INPUT_CHARS` 防
 | UT-FE-RUM-05 | 仅空白 endpoint 变换后亦不含 RUM SDK URL | 前置：同 UT-FE-RUM-04，但 `VITE_RUM_ENDPOINT='   '`（或 `'\t'`）；MODE 任意。 | 1. 产物**不含** `sdk.rum.aliyuncs.com`；<br>2. 与空串同语义：仅空白视为未配置；<br>3. **不得**因空白串仍插入 SDK。 |
 | UT-FE-RUM-06 | 有 endpoint + `mode=production`：出现 SDK 且 env 为 prod | 前置：`VITE_RUM_ENDPOINT='https://rum.example.test/v2'`（占位，非现网）；`MODE='production'`（或 Vite `mode: 'production'`）；跑同一变换。 | 1. 产物含子串 `sdk.rum.aliyuncs.com`；<br>2. 产物中 RUM 配置 `env` 为 `prod`（可匹配 `env: 'prod'` / `env: "prod"` 或等价序列化）；<br>3. 产物 `endpoint` 含夹具值 `https://rum.example.test/v2`（或替换后的非空 endpoint），**不是**未替换的 `%VITE_RUM_ENDPOINT%`。 |
 | UT-FE-RUM-07 | 有 endpoint + 非 production mode：出现 SDK 且 env 为 local | 前置：同一非空夹具 endpoint；分别覆盖 `MODE='development'` 与 `MODE='test'`（或任一非 `production` 字符串）；跑变换。 | 1. 每种非 production MODE 下产物均含 `sdk.rum.aliyuncs.com`；<br>2. 配置 `env` 均为 `local`（**不是** `prod`）；<br>3. 证明映射「production→prod，否则 local」；`MODE='production'` 对照见 UT-FE-RUM-06。 |
+
+### 4.14 S34 iPhone/iPad 底栏：动态视口壳高与安全区留白（`frontend/src/assets/main.css`、`frontend/src/layouts/BasicLayout.vue`）
+
+对应 **S34**（`docs/backlog.md` §S34）。`vh` 等于大视口，Safari 工具栏展开时 `100vh` 高于可见区域；本项目外层 `overflow: hidden`，底栏被裁切且页面不能滚。桌面设备模拟器三种视口一样高，**不用模拟器验收**。单测只读源码，`it()` 标题含下表 ID。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| UT-FE-VIEWPORT-01 | `#app` 先 `100vh` 再 `100dvh` | 只读 `frontend/src/assets/main.css` 的 `#app` 规则。 | 1. 同一规则内先出现 `height: 100vh`，后出现 `height: 100dvh`；<br>2. `100dvh` 的位置在 `100vh` 之后，旧浏览器可忽略第二行。 |
+| UT-FE-VIEWPORT-02 | md 壳高先 `100vh` 再 `100dvh` | 只读 `BasicLayout.vue`。 | 1. 先 `height: calc(100vh - 2rem)`，后 `height: calc(100dvh - 2rem)`；<br>2. 不再使用 `md:h-[calc(100vh-2rem)]`；<br>3. 仍保留 `md:my-4`。 |
+| UT-FE-VIEWPORT-03 | 底栏 4rem 在安全区 padding 之外 | 只读 `BasicLayout.vue` 的 Tabbar。 | 1. `padding-bottom: env(safe-area-inset-bottom, 0px)`；<br>2. `nav[aria-label=Tabbar]` 开标签含 `pb-safe`、不含 `h-16`；<br>3. 其内部有 `h-16` 内容行。 |
