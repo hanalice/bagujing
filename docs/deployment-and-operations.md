@@ -126,6 +126,7 @@ cp frontend/.env.example frontend/.env.production
 | `VITE_MONITOR_API_SLOW_MS` | 否 | `1500` | 慢 API 告警阈值（毫秒） |
 | `VITE_RELEASE` | 否 | （发版号） | 前端发版版本号 |
 | `VITE_TRACE_PROPAGATION_TARGETS` | 否 | `localhost,/api` | Sentry 分布式追踪白名单 |
+| `VITE_RUM_ENDPOINT` | 否 | （空则禁用） | 阿里云 RUM 上报 endpoint；默认空=禁用。生产构建须由运维在宿主 `frontend/.env.production` 或 CI 注入同名键填写（对齐 `cp .env.example → .env.production`），勿把真实 endpoint 写入仓库 |
 
 ---
 

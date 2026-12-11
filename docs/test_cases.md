@@ -1856,6 +1856,31 @@ C22 合入后 problems 关键字召回主路径改为 FTS（失败回退 LIKE）
 | UT-DOC-ALIGN-13 | residual：WAF/告警/报表/配额未完成；公开文档无利用步骤 | 前置：只读 backlog S29 residual；文末清单；扫描文档代码块（合取 `UT-DOC-GUARD-11`）。 | 1. **WAF**、**成本告警**、**审计**可视化/报表、用户/角色/月配额仍为未勾选或正文标明未完成；<br>2. 完整封禁键策略属 **S31**，本表 PASS **不**要求实现；<br>3. 文档仍**不得**给出可复现伪造 HMAC/重放/撞 token 配方（允许算法名、头名、reason 名列表）。 |
 | UT-DOC-ALIGN-14 | 与 S8/S11/S14/S19/S21/S27/S30 分界 | 前置：只读 §2.33 / §2.36 / §2.45 / §2.46 / §2.57 / §2.58 / §2.65 与 backlog S29/S30。 | 1. PASS **不**以签名默认 / 用户·角色配额 / 月配额措辞为唯一断言（那些属 S8/S11/S14）；<br>2. PASS **不**发 mock 请求锁 S15/S19/S21/S27 运行时（那些已有专表）；本表 = 白皮书补齐四块现状措辞；<br>3. `AI_APPROX_CACHE_ENABLED` 三方一致（example + 部署 §3）属 **S30**；本表只要求白皮书点名变量与默认关语义。 |
 
+### 2.67 S332 RUM：`VITE_RUM_ENDPOINT` 纳入 `frontend/.env.example` 与部署文档 §3（E17 三方一致；默认空=禁用）（`backend/src/tests/deployment-env-doc.test.js` 扩展或 `rum-env-doc.test.js` → 只读 `frontend/.env.example` + `docs/deployment-and-operations.md` §3 + `frontend/src/**` `import.meta.env`；对照 §2.41 / §4.13）
+
+对应 **S332**（`docs/backlog.md` §S332）。回归点：S331 引入 `%VITE_RUM_ENDPOINT%` 后，若未进 `frontend/.env.example` 与部署 §3 前端表，E17 在键补齐后会红，或运维按文档配置时漏项；默认非空会与「空则禁用」门控冲突。本项锁该键名三方出现、example 默认空、§3 说明默认空=禁用且生产由宿主/CI 填写；**不**锁 RUM HTML 门控变换（属 **S331** §4.13），**不**要求把真实 endpoint 写入仓库（属 **S333**）。
+
+**契约要点**（断言对象）：
+
+1. `frontend/.env.example` 出现键 **`VITE_RUM_ENDPOINT`**，赋值侧默认**留空**（`VITE_RUM_ENDPOINT=` 或等价值为空/仅空白）；紧邻注释须写明留空则禁用 RUM（与 S331 空 endpoint 不加载一致）。
+2. `docs/deployment-and-operations.md` §3 **前端**表第一列含同名 **`VITE_RUM_ENDPOINT`**；说明列须可判定「默认空=禁用」，并写明生产构建由运维在宿主 `frontend/.env.production` 或 CI 注入同名键填写（对齐 `cp .env.example → .env.production` 流程）。
+3. 前端源码存在只读 `import.meta.env.VITE_RUM_ENDPOINT`（或 `import.meta.env['VITE_RUM_ENDPOINT']` / `["VITE_RUM_ENDPOINT"]`）访问形，以满足 E17「`VITE_` 只查前端」；优先复用 S331 已加封装，**不得**为凑绿删掉 `index.html` 的 `%VITE_RUM_ENDPOINT%`。
+4. 既有 `VITE_SENTRY_*`（至少 `VITE_SENTRY_DSN`）等已在 example / §3 / 代码的行**不破**；不得放宽或删改 §2.41 E17 其它断言。
+5. example 与 §3 **不得**粘贴完整现网 RUM endpoint 查询串（可用空值/占位说明；负向禁止 `log.aliyuncs.com/rum` 类完整现网 URL）。
+
+**测法**：`node:test`；建议扩展 `backend/src/tests/deployment-env-doc.test.js`（与 **E17** 同解析工具）或新建 `rum-env-doc.test.js`。① 按 §2.41 算法解析 `frontend/.env.example` 键与值、切部署文档 §3 表第一列得 `T`；② 扫 `frontend/src/**` 的 `import.meta.env` 访问形；③ 只读断言字符串与负向子串，禁止启动 Vite/浏览器/发网、禁止以真实现网 endpoint 作期望值。`it()` 标题须包含下表 ID。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| UT-DOC-RUM-01 | `frontend/.env.example` 含 `VITE_RUM_ENDPOINT` 且默认空 | 前置：按 §2.41 `UT-DOC-DEPLOY-17` 规则解析 `frontend/.env.example`；定位 `KEY=VALUE` 行中 `KEY === 'VITE_RUM_ENDPOINT'`。 | 1. 存在该键（`F` 含 `VITE_RUM_ENDPOINT`）；<br>2. 该行 `=` 右侧经 trim 后长度为 **0**（默认空；**不得**填非空现网/占位 URL 作为仓库默认）；<br>3. 纯注释行 `# VITE_RUM_ENDPOINT=...` **不**算已纳入键（须为可解析的 `KEY=` 行）。 |
+| UT-DOC-RUM-02 | example 注释写明留空则禁用 RUM | 前置：同文件 UTF-8；取 `VITE_RUM_ENDPOINT=` 行及其前连续注释块（`#` 行）与同行尾注。 | 1. 注释文本须能匹配「留空 / 空 / 未设」类语义 **与** 「禁用 / 不加载 / 不开启」RUM（或等价「空则不启用阿里云 RUM」）；<br>2. 与 S331「空 endpoint 不加载 SDK」同向；<br>3. **不得**写「未配置仍默认上报 / 默认启用」。 |
+| UT-DOC-RUM-03 | 部署文档 §3 前端表第一列含 `VITE_RUM_ENDPOINT` | 前置：同 `UT-DOC-DEPLOY-01/02` 切出 §3；在前端生产构建配置表（标题含「前端」或同节前端表）解析第一列得 `T`（或全 §3 `T`）。 | 1. `VITE_RUM_ENDPOINT` ∈ `T`；<br>2. 失败信息须能点名缺失键与「§3 表」侧；<br>3. 仅出现在散文/§6 字典、未进 §3 表第一列 → 本行 FAIL。 |
+| UT-DOC-RUM-04 | §3 同行说明：默认空=禁用；生产由宿主/CI 填写 | 前置：定位 §3 表中第一列为 `VITE_RUM_ENDPOINT` 的数据行；读说明/默认值列全文。 | 1. 说明须可判定默认**空则禁用**（可写「空则禁用」「留空不启用」等）；<br>2. 须写明生产构建由运维在 `frontend/.env.production` **或** CI/宿主注入同名键填写（点名 `.env.production` 与/或「CI 注入」之一即可）；<br>3. **不得**要求把真实 endpoint 写入仓库 example 或公开文档正文。 |
+| UT-DOC-RUM-05 | 前端源码存在 `import.meta.env.VITE_RUM_ENDPOINT` 访问形 | 前置：扫描 `frontend/src/**`（`.ts`/`.tsx`/`.vue`/`.js`）；对照 E17 `UT-DOC-DEPLOY-04`。 | 1. 至少一处出现 `import.meta.env.VITE_RUM_ENDPOINT` 或 `import.meta.env['VITE_RUM_ENDPOINT']` / `import.meta.env["VITE_RUM_ENDPOINT"]`；<br>2. 仅 `index.html` 的 `%VITE_RUM_ENDPOINT%` **不足以**本行 PASS（E17 现行只认 `frontend/src/**`）；允许复用 S331 只读薄封装；<br>3. 仅后端/`docs` 字符串提及同名 → FAIL。 |
+| UT-DOC-RUM-06 | 三方合取：example、§3、`import.meta.env` 同时含该键 | 前置：一次性加载 example 键集 `F`、§3 `T`、前端源码扫描；在仓库真实文件上断言（非仅夹具）。 | 1. `VITE_RUM_ENDPOINT` ∈ `F` 且 ∈ `T`；<br>2. 前端源码满足 UT-DOC-RUM-05 访问形；<br>3. 任一侧缺失则本 `it` 失败；与 backlog「E17 风格锁三方均出现该键名」一致。 |
+| UT-DOC-RUM-07 | 既有 `VITE_SENTRY_*` 等行不破 | 前置：解析合入后的 `frontend/.env.example`、§3 `T`、前端 `import.meta.env`；至少锁定 `VITE_SENTRY_DSN`，并抽查 `VITE_API_BASE_URL` 或 `VITE_SENTRY_TRACES_SAMPLE_RATE` 之一。 | 1. `VITE_SENTRY_DSN` 仍 ∈ `F`、∈ `T`，且前端源码仍有对应 `import.meta.env` 访问形；<br>2. 抽查的另一既有 `VITE_*` 键同样三方仍在；<br>3. **不得**为纳入 RUM 键而删除/改名既有 Sentry/API 键，或放宽 §2.41 对其它键的断言。 |
+| UT-DOC-RUM-08 | example/§3 无完整现网 rum endpoint；`index.html` 仍保留 `%VITE_RUM_ENDPOINT%` | 前置：只读 `frontend/.env.example`、§3 切片、`frontend/index.html`；负向检索 `log.aliyuncs.com/rum`；对照 §4.13 `UT-FE-RUM-02`。 | 1. example 与 §3 正文**不得**出现含 `log.aliyuncs.com/rum` 的完整现网 URL/查询串（空值与「由运维填写」说明允许）；<br>2. `frontend/index.html` 仍精确含子串 `%VITE_RUM_ENDPOINT%`（**不得**为凑 E17 删掉 HTML 占位）；<br>3. 本行**不**断言 RUM SDK 加载/MODE 映射（那些属 §4.13）；**不**要求仓库内存在已填真实值的 `.env.production`。 |
+
 ---
 
 ## 3. 安全防护与集成测试用例 (Security & Integration)
