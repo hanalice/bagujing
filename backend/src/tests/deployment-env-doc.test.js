@@ -483,3 +483,175 @@ describe('2.41 E17 部署文档 §3 环境变量名三方一致', () => {
     assert.match(b.errors.join(';'), /ORPHAN_EXAMPLE_KEY_XYZ/);
   });
 });
+
+/** S332：RUM endpoint 键三方一致（默认空=禁用） */
+const RUM_KEY = 'VITE_RUM_ENDPOINT';
+const LIVE_RUM_MARKER = 'log.aliyuncs.com/rum';
+const FRONTEND_INDEX_HTML = path.join(REPO_ROOT, 'frontend/index.html');
+const frontendExampleText = fs.readFileSync(FRONTEND_EXAMPLE, 'utf8');
+const indexHtmlText = fs.readFileSync(FRONTEND_INDEX_HTML, 'utf8');
+
+/**
+ * 解析 `.env.example` 中指定 KEY 的赋值（trim 后）；无该 KEY= 行则返回 null。
+ * @param {string} text
+ * @param {string} key
+ * @returns {string | null}
+ */
+function parseEnvExampleValue(text, key) {
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const m = line.match(/^([A-Z][A-Z0-9_]*)\s*=(.*)$/);
+    if (m && m[1] === key) return m[2].trim();
+  }
+  return null;
+}
+
+/**
+ * 取 KEY= 行及其前连续 `#` 注释块与同行尾注文本。
+ * @param {string} text
+ * @param {string} key
+ * @returns {string}
+ */
+function collectKeyAdjacentComments(text, key) {
+  const lines = text.split('\n');
+  let keyIdx = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (new RegExp(`^${key}\\s*=`).test(trimmed)) {
+      keyIdx = i;
+      break;
+    }
+  }
+  if (keyIdx < 0) return '';
+  const chunks = [];
+  const same = lines[keyIdx];
+  const hashInLine = same.indexOf('#');
+  if (hashInLine >= 0) chunks.push(same.slice(hashInLine));
+  for (let i = keyIdx - 1; i >= 0; i -= 1) {
+    const t = lines[i].trim();
+    if (!t) break;
+    if (t.startsWith('#')) chunks.unshift(lines[i]);
+    else break;
+  }
+  return chunks.join('\n');
+}
+
+/**
+ * 定位 §3 表中第一列为指定名的数据行全文。
+ * @param {string} sectionMd
+ * @param {string} name
+ * @returns {string | null}
+ */
+function findTableRowForName(sectionMd, name) {
+  for (const line of sectionMd.split('\n')) {
+    if (!/^\|/.test(line) || /^\|\s*:?-+:?\s*\|/.test(line)) continue;
+    const parts = line.split('|').slice(1, -1).map((c) => c.trim());
+    if (parts.length === 0) continue;
+    const first = parts[0];
+    if (!first || /配置项|环境变量|必填/.test(first)) continue;
+    if (first.includes(name) || first === name || first === `\`${name}\``) {
+      return line;
+    }
+  }
+  return null;
+}
+
+describe('2.67 S332 RUM VITE_RUM_ENDPOINT 纳入 example 与部署 §3（E17）', () => {
+  it('UT-DOC-RUM-01: frontend/.env.example 含 VITE_RUM_ENDPOINT 且默认空', () => {
+    assert.ok(
+      frontendExampleKeys.has(RUM_KEY),
+      `F 须含 ${RUM_KEY}（纯注释行不算；须为可解析 KEY= 行）`,
+    );
+    const value = parseEnvExampleValue(frontendExampleText, RUM_KEY);
+    assert.notEqual(value, null, `${RUM_KEY} 须为可解析 KEY= 行`);
+    assert.equal(
+      value.length,
+      0,
+      `${RUM_KEY} 默认须留空（trim 后长度 0），不得填非空现网/占位 URL`,
+    );
+  });
+
+  it('UT-DOC-RUM-02: example 注释写明留空则禁用 RUM', () => {
+    const comments = collectKeyAdjacentComments(frontendExampleText, RUM_KEY);
+    assert.ok(comments.length > 0, `${RUM_KEY} 须有紧邻注释`);
+    const emptySem = /留空|为空|空\s*则|未设|默认[:：]?\s*空/;
+    const disableSem = /禁用|不加载|不开启|不启用/;
+    assert.ok(
+      emptySem.test(comments) && disableSem.test(comments),
+      '注释须同时表达「留空/空/未设」与「禁用/不加载/不开启」RUM',
+    );
+    assert.equal(
+      /未配置仍默认上报|默认启用/.test(comments),
+      false,
+      '不得写「未配置仍默认上报 / 默认启用」',
+    );
+  });
+
+  it('UT-DOC-RUM-03: 部署文档 §3 前端表第一列含 VITE_RUM_ENDPOINT', () => {
+    assert.ok(tableNames.has(RUM_KEY), `§3 表缺失键: ${RUM_KEY}`);
+  });
+
+  it('UT-DOC-RUM-04: §3 同行说明：默认空=禁用；生产由宿主/CI 填写', () => {
+    const row = findTableRowForName(section3, RUM_KEY);
+    assert.ok(row, `§3 表须有第一列为 ${RUM_KEY} 的数据行`);
+    assert.ok(
+      /空则禁用|留空.*禁用|默认空\s*=\s*禁用|留空不启用/.test(row),
+      '说明须可判定默认空则禁用',
+    );
+    assert.ok(
+      /\.env\.production|CI\s*注入|宿主.*注入|CI\/宿主/.test(row),
+      '须写明生产由 frontend/.env.production 或 CI/宿主注入同名键填写',
+    );
+    assert.equal(
+      /必须把真实 endpoint 写入仓库|须写入 example/.test(row),
+      false,
+      '不得要求把真实 endpoint 写入仓库',
+    );
+  });
+
+  it('UT-DOC-RUM-05: 前端源码存在 import.meta.env.VITE_RUM_ENDPOINT 访问形', () => {
+    assert.ok(
+      hasImportMetaEnvAccess(frontendCorpus, RUM_KEY),
+      `frontend/src/** 须出现 import.meta.env.${RUM_KEY}（仅 index.html 占位不足）`,
+    );
+  });
+
+  it('UT-DOC-RUM-06: 三方合取：example、§3、import.meta.env 同时含该键', () => {
+    assert.ok(frontendExampleKeys.has(RUM_KEY), `example 缺失: ${RUM_KEY}`);
+    assert.ok(tableNames.has(RUM_KEY), `§3 表缺失: ${RUM_KEY}`);
+    assert.ok(
+      hasImportMetaEnvAccess(frontendCorpus, RUM_KEY),
+      `前端源码缺失 import.meta.env.${RUM_KEY}`,
+    );
+  });
+
+  it('UT-DOC-RUM-07: 既有 VITE_SENTRY_* 等行不破', () => {
+    for (const key of ['VITE_SENTRY_DSN', 'VITE_API_BASE_URL']) {
+      assert.ok(frontendExampleKeys.has(key), `example 须仍含 ${key}`);
+      assert.ok(tableNames.has(key), `§3 表须仍含 ${key}`);
+      assert.ok(
+        hasImportMetaEnvAccess(frontendCorpus, key),
+        `前端源码须仍有 import.meta.env.${key}`,
+      );
+    }
+  });
+
+  it('UT-DOC-RUM-08: example/§3 无完整现网 rum endpoint；index.html 仍保留 %VITE_RUM_ENDPOINT%', () => {
+    assert.equal(
+      frontendExampleText.includes(LIVE_RUM_MARKER),
+      false,
+      `frontend/.env.example 不得含 ${LIVE_RUM_MARKER}`,
+    );
+    assert.equal(
+      section3.includes(LIVE_RUM_MARKER),
+      false,
+      `部署文档 §3 不得含 ${LIVE_RUM_MARKER}`,
+    );
+    assert.ok(
+      indexHtmlText.includes('%VITE_RUM_ENDPOINT%'),
+      'frontend/index.html 须仍保留 %VITE_RUM_ENDPOINT% 占位',
+    );
+  });
+});
