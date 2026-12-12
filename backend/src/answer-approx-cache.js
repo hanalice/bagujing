@@ -168,12 +168,16 @@ export function resolveApproxGenerationModelId(env = process.env) {
 
 /**
  * 是否启用近似缓存。默认 false（未设 env 不改现网语义）；测码可 override。
+ * E17 扫描认 `process.env.AI_APPROX_CACHE_ENABLED` 字面；注入其它 env 对象时仍读该对象字段。
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {boolean}
  */
 export function isApproxCacheEnabled(env = process.env) {
   if (enabledOverride !== null) return enabledOverride;
-  const raw = env.AI_APPROX_CACHE_ENABLED;
+  const raw =
+    env === process.env
+      ? process.env.AI_APPROX_CACHE_ENABLED
+      : env.AI_APPROX_CACHE_ENABLED;
   if (raw == null) return false;
   const normalized = String(raw).trim().toLowerCase();
   return normalized === 'true' || normalized === '1';
