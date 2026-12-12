@@ -154,10 +154,10 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S32 | feat | scan | manual | todo | 190 | high | 生产打开 AI_APPROX_CACHE_ENABLED（运维，禁止改代码默认 false） |
 | V2 | fix | osv | auto | todo | 200 | high | 升级 frontend/package-lock.json 的 axios 1.13.4→1.20.0；最高 CVSS 8.7；运行时直接依赖；父级 frontend；闭包允许跟着动 asynckit、call-bind-apply-helpers、combined-stream、delayed-stream、dunder-proto、es-define-property、es-errors、es-object-atoms、es-set-tostringtag、follow-redirects、form-data、function-bind、get-intrinsic、get-proto、gopd、has-symbols、has-tostringtag、hasown、math-intrinsics、mime-db、mime-types、proxy-from-env；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一 |
 | S33 | fix | user | assist | split |  |  | 已拆为 S331 / S332 / S333 |
-| S331 | fix | user | auto | waiting_ack | 210 | high | RUM：index.html 改 %VITE_RUM_ENDPOINT% / %MODE% 注入；endpoint 空则不加载 SDK；启用时 env 按 MODE 映射（production→prod，否则 local） |
+| S331 | fix | user | auto | done | 210 | high | RUM：index.html 改 %VITE_RUM_ENDPOINT% / %MODE% 注入；endpoint 空则不加载 SDK；启用时 env 按 MODE 映射（production→prod，否则 local） |
 | S332 | fix | user | auto | done | 220 | low | RUM：VITE_RUM_ENDPOINT 纳入 frontend/.env.example 与部署文档 §3（E17 三方一致；默认空=禁用） |
 | S333 | fix | user | manual | todo | 230 | high | 生产宿主注入 VITE_RUM_ENDPOINT 并重建前端（运维，禁止把真实 endpoint 写入仓库） |
-| S34 | fix | user | auto | waiting_ack | 240 | low | iPhone/iPad 底栏不被 Safari 工具栏裁切：壳高 100dvh（vh 后备），安全区留白加在底栏 4rem 之外 |
+| S34 | fix | user | auto | done | 240 | low | iPhone/iPad 底栏不被 Safari 工具栏裁切：壳高 100dvh（vh 后备），安全区留白加在底栏 4rem 之外 |
 
 
 ---
@@ -733,3 +733,5 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-11 | S331 旁路待手合：RUM：index.html 改 %VITE_RUM_ENDPOINT% / %MODE% 注入；endpoint 空则不加载 SDK；启用时 env 按 MODE 映射（production→prod，否则 local）（risk=high Draft） |
 | 2026-12-11 | S332 完成：RUM：VITE_RUM_ENDPOINT 纳入 frontend/.env.example 与部署文档 §3（E17 三方一致；默认空=禁用） |
 | 2026-12-11 | S34 已实现、待合入：iPhone/iPad 底栏壳高改 100dvh（vh 后备），安全区留白加在底栏 4rem 之外 |
+| 2026-12-12 | S34 完成：iPhone/iPad 底栏不被 Safari 工具栏裁切：壳高 100dvh（vh 后备），安全区留白加在底栏 4rem 之外（PR #140 已合入） |
+| 2026-12-12 | S331 完成：RUM：index.html 改 %VITE_RUM_ENDPOINT% / %MODE% 注入；endpoint 空则不加载 SDK；启用时 env 按 MODE 映射（production→prod，否则 local）（PR #138 已合入） |
