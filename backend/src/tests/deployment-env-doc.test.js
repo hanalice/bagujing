@@ -9,6 +9,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  isApproxCacheEnabled,
+  setApproxCacheEnabledOverride,
+} from '../answer-approx-cache.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../../..');
@@ -184,7 +188,8 @@ export function validateDeployEnvConsistency(input) {
 const deployDoc = fs.readFileSync(DEPLOY_DOC, 'utf8');
 const section3 = extractSection3(deployDoc);
 const tableNames = parseTableEnvNames(section3);
-const backendExampleKeys = parseEnvExampleKeys(fs.readFileSync(BACKEND_EXAMPLE, 'utf8'));
+const backendExampleText = fs.readFileSync(BACKEND_EXAMPLE, 'utf8');
+const backendExampleKeys = parseEnvExampleKeys(backendExampleText);
 const frontendExampleKeys = parseEnvExampleKeys(fs.readFileSync(FRONTEND_EXAMPLE, 'utf8'));
 // 扫描根：backend/src/**，排除 tests（测试文件命中不算生产配置契约）
 const backendCorpus = collectSourceCorpus(BACKEND_SRC, { excludeDirNames: ['tests'] });
@@ -655,3 +660,258 @@ describe('2.67 S332 RUM VITE_RUM_ENDPOINT 纳入 example 与部署 §3（E17）'
     );
   });
 });
+
+/** S30：近似缓存开关键三方一致（默认关闭） */
+const APPROX_KEY = 'AI_APPROX_CACHE_ENABLED';
+const GUARD_DOC = path.join(REPO_ROOT, 'docs/security-ai-guard.md');
+const QA_YML = path.join(REPO_ROOT, '.github/workflows/qa.yml');
+const APPROX_MODULE = path.join(REPO_ROOT, 'backend/src/answer-approx-cache.js');
+const guardDocText = fs.readFileSync(GUARD_DOC, 'utf8');
+const qaYmlText = fs.readFileSync(QA_YML, 'utf8');
+const approxModuleSrc = fs.readFileSync(APPROX_MODULE, 'utf8');
+
+/**
+ * 白皮书/相邻句是否写明近似缓存代码默认关闭。
+ * @param {string} text
+ * @returns {boolean}
+ */
+function approxCacheDefaultOffWindow(text) {
+  const idx = text.indexOf(APPROX_KEY);
+  if (idx < 0) return false;
+  const window = text.slice(Math.max(0, idx - 120), idx + 280);
+  return (
+    (/默认/.test(window) && /false/.test(window))
+    || /未设[\s\S]{0,40}关闭/.test(window)
+    || /非\s*`?true`?\/`?1`?[\s\S]{0,20}关闭/.test(window)
+  );
+}
+
+/**
+ * 从 §3 数据行取出「默认值 / 示例」列。
+ * @param {string} row
+ * @returns {string}
+ */
+function tableRowDefaultCol(row) {
+  const parts = row.split('|').slice(1, -1).map((c) => c.trim());
+  return parts[2] || '';
+}
+
+describe('2.68 S30 AI_APPROX_CACHE_ENABLED 三方对齐（example + 部署 §3 + 白皮书）', () => {
+  it('UT-DOC-APPROX-01: backend/.env.example 含可解析键 AI_APPROX_CACHE_ENABLED', () => {
+    assert.ok(
+      backendExampleKeys.has(APPROX_KEY),
+      `B 须含 ${APPROX_KEY}（纯注释行不算；须为可解析 KEY= 行）`,
+    );
+    const value = parseEnvExampleValue(backendExampleText, APPROX_KEY);
+    assert.notEqual(value, null, `${APPROX_KEY} 须为可解析 KEY= 行`);
+    const commentOnly = parseEnvExampleKeys(`# ${APPROX_KEY}=false\n`);
+    assert.equal(commentOnly.has(APPROX_KEY), false, '纯注释行不算已纳入键');
+    // frontend/.env.example 不要求出现该后端键
+    assert.equal(
+      frontendExampleKeys.has(APPROX_KEY) && !backendExampleKeys.has(APPROX_KEY),
+      false,
+    );
+  });
+
+  it('UT-DOC-APPROX-02: example 赋值默认关闭（不得为 true/1）', () => {
+    const value = parseEnvExampleValue(backendExampleText, APPROX_KEY);
+    assert.notEqual(value, null);
+    const v = value.trim().toLowerCase();
+    assert.notEqual(v, 'true', 'example 赋值不得为 true（含 TRUE/True 空白变体）');
+    assert.notEqual(v, '1', 'example 赋值不得为 1');
+    assert.ok(
+      v === 'false' || v.length === 0,
+      `允许 false 或空串，当前为 ${JSON.stringify(value)}`,
+    );
+  });
+
+  it('UT-DOC-APPROX-03: example 注释写明未设或非 true/1 时关闭', () => {
+    const comments = collectKeyAdjacentComments(backendExampleText, APPROX_KEY);
+    assert.ok(comments.length > 0, `${APPROX_KEY} 须有紧邻注释`);
+    const closeCond = /未设|未配置|缺省|非\s*`?true`?\s*\/\s*`?1`?|非 true\/1/;
+    const offSem = /关闭|未开启|默认\s*false|默认 false/;
+    assert.ok(
+      closeCond.test(comments) && offSem.test(comments),
+      '注释须同时表达关闭条件（未设/非 true/1）与关闭语义',
+    );
+    assert.equal(
+      /未配置仍默认开启|默认 true/.test(comments),
+      false,
+      '不得写「未配置仍默认开启 / 默认 true」',
+    );
+  });
+
+  it('UT-DOC-APPROX-04: 部署文档 §3 后端表第一列含 AI_APPROX_CACHE_ENABLED', () => {
+    assert.ok(
+      tableNames.has(APPROX_KEY),
+      `§3 表缺失键: ${APPROX_KEY}`,
+    );
+    const row = findTableRowForName(section3, APPROX_KEY);
+    assert.ok(row, `§3 表须有第一列为 ${APPROX_KEY} 的数据行`);
+  });
+
+  it('UT-DOC-APPROX-05: §3 同行：默认关闭；生产是否打开属运维', () => {
+    const row = findTableRowForName(section3, APPROX_KEY);
+    assert.ok(row, `§3 表须有 ${APPROX_KEY} 行`);
+    const defaultCol = tableRowDefaultCol(row);
+    const defaultBare = defaultCol.replace(/`/g, '').trim().toLowerCase();
+    assert.notEqual(defaultBare, 'true', '§3 默认列不得为 true');
+    assert.notEqual(defaultBare, '1', '§3 默认列不得为 1');
+    assert.ok(
+      /false|默认关闭|未设关闭/.test(row),
+      '该行须可判定仓库/代码默认关闭',
+    );
+    assert.ok(
+      /生产是否打开属运维|生产打开属运维|由宿主或 PM2/.test(row),
+      '须写明生产是否打开属运维（宿主或 PM2 环境变量）',
+    );
+    assert.equal(
+      /生产必须开启|代码默认已打开/.test(row),
+      false,
+      '不得写「生产必须开启」或「代码默认已打开」',
+    );
+  });
+
+  it('UT-DOC-APPROX-06: 白皮书一句：点名键且默认关闭', () => {
+    assert.ok(guardDocText.includes(APPROX_KEY), '须出现 AI_APPROX_CACHE_ENABLED');
+    assert.ok(
+      approxCacheDefaultOffWindow(guardDocText),
+      '同一段落或相邻句须写明代码默认未开启 / false / 未设关闭 / 非 true/1 关闭',
+    );
+    assert.equal(
+      /默认已开启/.test(guardDocText),
+      false,
+      '不得写「默认已开启」',
+    );
+  });
+
+  it('UT-DOC-APPROX-07: 三方合取：example、§3、白皮书同时含该键', () => {
+    const missing = [];
+    if (!backendExampleKeys.has(APPROX_KEY)) missing.push('example');
+    if (!tableNames.has(APPROX_KEY)) missing.push('§3');
+    if (!guardDocText.includes(APPROX_KEY) || !approxCacheDefaultOffWindow(guardDocText)) {
+      missing.push('白皮书');
+    }
+    assert.equal(
+      missing.length,
+      0,
+      `三方缺失侧: ${missing.join(' / ') || '无'}`,
+    );
+  });
+
+  it('UT-DOC-APPROX-08: 后端业务源码存在 E17 process.env.AI_APPROX_CACHE_ENABLED 访问形', () => {
+    assert.ok(
+      hasProcessEnvAccess(backendCorpus, APPROX_KEY),
+      `backend/src/** 须出现 process.env.${APPROX_KEY}（仅 env.${APPROX_KEY} 不足）`,
+    );
+    const testOnly = collectSourceCorpus(path.join(BACKEND_SRC, 'tests'));
+    assert.ok(
+      hasProcessEnvAccess(backendCorpus, APPROX_KEY)
+        || !hasProcessEnvAccess(testOnly, APPROX_KEY),
+      '测试文件命中不算业务源码访问形',
+    );
+  });
+
+  it('UT-DOC-APPROX-09: isApproxCacheEnabled 默认仍为 false', () => {
+    const prev = process.env[APPROX_KEY];
+    setApproxCacheEnabledOverride(null);
+    try {
+      delete process.env[APPROX_KEY];
+      assert.equal(isApproxCacheEnabled(), false, '未设时返回 false');
+      for (const raw of ['false', '0', '']) {
+        process.env[APPROX_KEY] = raw;
+        assert.equal(isApproxCacheEnabled(), false, `${JSON.stringify(raw)} 须为 false`);
+      }
+      process.env[APPROX_KEY] = 'true';
+      assert.equal(isApproxCacheEnabled(), true);
+      process.env[APPROX_KEY] = '1';
+      assert.equal(isApproxCacheEnabled(), true);
+    } finally {
+      setApproxCacheEnabledOverride(null);
+      if (prev === undefined) delete process.env[APPROX_KEY];
+      else process.env[APPROX_KEY] = prev;
+    }
+    assert.ok(
+      /raw\s*==\s*null[\s\S]{0,40}return\s+false/.test(approxModuleSrc),
+      '源码须保持 raw == null → false',
+    );
+    assert.ok(
+      /normalized\s*===\s*['"]true['"]\s*\|\|\s*normalized\s*===\s*['"]1['"]/.test(approxModuleSrc),
+      '仅 true/1 为开',
+    );
+    assert.equal(/\?\?\s*['"]true['"]/.test(approxModuleSrc), false, '不得改为 ?? true');
+  });
+
+  it('UT-DOC-APPROX-10: 既有 AI_REQUIRE_SIGNED_HEADERS / AI_METRICS_TOKEN 行不破', () => {
+    for (const key of ['AI_REQUIRE_SIGNED_HEADERS', 'AI_METRICS_TOKEN']) {
+      assert.ok(backendExampleKeys.has(key), `example 须仍含 ${key}`);
+      assert.ok(tableNames.has(key), `§3 表须仍含 ${key}`);
+      assert.ok(
+        hasProcessEnvAccess(backendCorpus, key),
+        `业务源码须仍有 process.env.${key}`,
+      );
+    }
+  });
+
+  it('UT-DOC-APPROX-11: 负向：不得写成仓库或生产必须默认开启', () => {
+    const exampleVal = parseEnvExampleValue(backendExampleText, APPROX_KEY) || '';
+    const exampleOff = exampleVal.trim().toLowerCase();
+    assert.ok(exampleOff !== 'true' && exampleOff !== '1');
+    const row = findTableRowForName(section3, APPROX_KEY);
+    assert.ok(row);
+    const defaultBare = tableRowDefaultCol(row).replace(/`/g, '').trim().toLowerCase();
+    assert.ok(defaultBare !== 'true' && defaultBare !== '1');
+
+    const blobs = [
+      ['example', backendExampleText],
+      ['§3', row],
+      ['白皮书', guardDocText],
+    ];
+    for (const [side, text] of blobs) {
+      const unqualifiedOn =
+        (/默认开启|默认打开|必须开启/.test(text)
+          && !/运维|不得|禁止|未开启/.test(text))
+        || /默认已开启/.test(text)
+        || (/AI_APPROX_CACHE_ENABLED\s*=\s*`?true`?/.test(text) && !/运维/.test(text));
+      assert.equal(
+        unqualifiedOn,
+        false,
+        `${side} 不得在无运维限定时宣称近似缓存已默认开启`,
+      );
+    }
+    assert.equal(
+      /AI_APPROX_CACHE_ENABLED\s*=\s*true/.test(backendExampleText),
+      false,
+      '不得把 S32 生产打开写成仓库 example true',
+    );
+  });
+
+  it('UT-DOC-APPROX-12: 分界：不改 S27 运行时契约、不改 qa.yml、不强制生产打开', () => {
+    const thisSrc = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8');
+    const importHead = thisSrc.slice(0, thisSrc.indexOf('const __dirname'));
+    assert.equal(
+      /putApproxCacheEntry|buildApproxCacheKey|APPROX_CACHE_HIT_THRESHOLD/.test(importHead),
+      false,
+      '本表不锁 S27 命中门槛 / 键构造',
+    );
+    assert.match(importHead, /isApproxCacheEnabled/);
+    assert.match(importHead, /setApproxCacheEnabledOverride/);
+    assert.equal(
+      /AI_APPROX_CACHE_ENABLED\s*=\s*true/.test(qaYmlText),
+      false,
+      'qa.yml 不得被本项改成强制打开近似缓存',
+    );
+    setApproxCacheEnabledOverride(null);
+    const prev = process.env[APPROX_KEY];
+    try {
+      delete process.env[APPROX_KEY];
+      assert.equal(isApproxCacheEnabled(), false, '本表不要求生产进程环境已是 true');
+    } finally {
+      if (prev === undefined) delete process.env[APPROX_KEY];
+      else process.env[APPROX_KEY] = prev;
+    }
+    assert.ok(parseTableEnvNames.length >= 0);
+    assert.ok(typeof validateDeployEnvConsistency === 'function');
+  });
+});
+
