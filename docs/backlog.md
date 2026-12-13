@@ -151,7 +151,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S28 | feat | scan | auto | done | 160 | high | 助教/解析 AI 请求附带 X-Page-Path 与 X-Page-Title（对齐 S19 residual） |
 | S29 | fix | scan | auto | done | 170 | low | 对齐 security-ai-guard.md：latency 分档、页头审计、S15 部分风控、近似缓存默认关 |
 | S30 | fix | scan | auto | done | 180 | high | 三方对齐 AI_APPROX_CACHE_ENABLED：.env.example + 部署文档 §3 + 白皮书一句（默认 false） |
-| S32 | feat | scan | manual | todo | 190 | high | 生产打开 AI_APPROX_CACHE_ENABLED（运维，禁止改代码默认 false） |
+| S32 | feat | scan | manual | done | 190 | high | 生产打开 AI_APPROX_CACHE_ENABLED（运维，禁止改代码默认 false） |
 | V2 | fix | osv | auto | todo | 200 | high | 升级 frontend/package-lock.json 的 axios 1.13.4→1.20.0；最高 CVSS 8.7；运行时直接依赖；父级 frontend；闭包允许跟着动 asynckit、call-bind-apply-helpers、combined-stream、delayed-stream、dunder-proto、es-define-property、es-errors、es-object-atoms、es-set-tostringtag、follow-redirects、form-data、function-bind、get-intrinsic、get-proto、gopd、has-symbols、has-tostringtag、hasown、math-intrinsics、mime-db、mime-types、proxy-from-env；本轮因为它能落地，且按最高 CVSS、运行路径、闭包大小排在第一 |
 | S33 | fix | user | assist | split |  |  | 已拆为 S331 / S332 / S333 |
 | S331 | fix | user | auto | done | 210 | high | RUM：index.html 改 %VITE_RUM_ENDPOINT% / %MODE% 注入；endpoint 空则不加载 SDK；启用时 env 按 MODE 映射（production→prod，否则 local） |
@@ -738,3 +738,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-13 | S30 旁路待手合：三方对齐 AI_APPROX_CACHE_ENABLED：.env.example + 部署文档 §3 + 白皮书一句（默认 false）（risk=high Draft） |
 | 2026-12-13 | S333 完成：发版构建已注入 VITE_RUM_ENDPOINT 并发布上线（PR #145；真实 endpoint 未进仓库） |
 | 2026-12-13 | S30 完成：三方对齐 AI_APPROX_CACHE_ENABLED：.env.example + 部署文档 §3 + 白皮书一句（默认 false）（PR #147 已合入） |
+| 2026-12-13 | S32 完成：生产宿主已将 AI_APPROX_CACHE_ENABLED 设为 true（代码与仓库默认仍为 false） |
