@@ -655,3 +655,339 @@ describe('2.67 S332 RUM VITE_RUM_ENDPOINT 纳入 example 与部署 §3（E17）'
     );
   });
 });
+
+/** S30：AI_APPROX_CACHE_ENABLED 三方一致（默认 false） */
+const APPROX_KEY = 'AI_APPROX_CACHE_ENABLED';
+const BACKEND_EXAMPLE_TEXT = fs.readFileSync(BACKEND_EXAMPLE, 'utf8');
+const SECURITY_AI_GUARD_DOC = path.join(REPO_ROOT, 'docs/security-ai-guard.md');
+const securityAiGuardText = fs.readFileSync(SECURITY_AI_GUARD_DOC, 'utf8');
+const APPROX_CACHE_SRC_PATH = path.join(BACKEND_SRC, 'answer-approx-cache.js');
+const SERVER_EXPRESS_SRC_PATH = path.join(BACKEND_SRC, 'server-express.js');
+const approxCacheSrc = fs.readFileSync(APPROX_CACHE_SRC_PATH, 'utf8');
+const serverExpressSrc = fs.readFileSync(SERVER_EXPRESS_SRC_PATH, 'utf8');
+
+/**
+ * 去掉块注释与行注释，避免注释里的口头访问形被当成读路径。
+ * @param {string} src
+ * @returns {string}
+ */
+function stripJsComments(src) {
+  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+}
+
+/**
+ * 按花括号配对取出 `export function <name>` 源码切片。
+ * @param {string} src
+ * @param {string} name
+ * @returns {string}
+ */
+export function extractExportedFunction(src, name) {
+  const re = new RegExp(`export function ${name}\\s*\\(`);
+  const m = re.exec(src);
+  if (!m) return '';
+  const braceStart = src.indexOf('{', m.index);
+  if (braceStart < 0) return '';
+  let depth = 0;
+  for (let i = braceStart; i < src.length; i += 1) {
+    const ch = src[i];
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return src.slice(m.index, i + 1);
+    }
+  }
+  return '';
+}
+
+/**
+ * 近似缓存开关真实读路径是否含 process.env 访问形。
+ * 无调用方的导出函数字面不算命中。
+ * @param {string} src
+ * @param {string} [key]
+ * @returns {boolean}
+ */
+export function approxCacheSwitchHasProcessEnvAccess(src, key = APPROX_KEY) {
+  const enableFn = extractExportedFunction(src, 'isApproxCacheEnabled');
+  if (!enableFn) return false;
+  const strippedEnable = stripJsComments(enableFn);
+  if (hasProcessEnvAccess(strippedEnable, key)) return true;
+
+  const called = [...strippedEnable.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)]
+    .map((m) => m[1])
+    .filter((name) => name !== 'isApproxCacheEnabled');
+  for (const helperName of called) {
+    const helper = extractExportedFunction(src, helperName);
+    if (!helper) continue;
+    if (hasProcessEnvAccess(stripJsComments(helper), key)) return true;
+  }
+  return false;
+}
+
+/**
+ * 白皮书相邻句是否写明代码默认关闭（对齐 §2.68 / UT-DOC-ALIGN-08 语义）。
+ * @param {string} doc
+ * @returns {boolean}
+ */
+function approxCacheDocDefaultOff(doc) {
+  const idx = doc.indexOf(APPROX_KEY);
+  if (idx < 0) return false;
+  const window = doc.slice(Math.max(0, idx - 120), idx + 280);
+  return (
+    (/默认/.test(window) && /false|未开启|关闭/.test(window))
+    || /未设[\s\S]{0,40}关闭/.test(window)
+    || /非\s*`?true`?\/`?1`?[\s\S]{0,20}关闭/.test(window)
+  );
+}
+
+describe('2.68 S30 AI_APPROX_CACHE_ENABLED 纳入 example、部署 §3 与白皮书（E17）', () => {
+  it('UT-DOC-APPROX-01: backend/.env.example 含 AI_APPROX_CACHE_ENABLED 且仓库默认非开启', () => {
+    assert.ok(
+      backendExampleKeys.has(APPROX_KEY),
+      `B 须含 ${APPROX_KEY}（纯注释行不算；须为可解析 KEY= 行）`,
+    );
+    const value = parseEnvExampleValue(BACKEND_EXAMPLE_TEXT, APPROX_KEY);
+    assert.notEqual(value, null, `${APPROX_KEY} 须为可解析 KEY= 行`);
+    const lowered = value.trim().toLowerCase();
+    assert.notEqual(lowered, 'true', `${APPROX_KEY} 仓库默认不得为 true`);
+    assert.notEqual(lowered, '1', `${APPROX_KEY} 仓库默认不得为 1`);
+  });
+
+  it('UT-DOC-APPROX-02: example 注释写明未设或非 true/1 时关闭', () => {
+    const comments = collectKeyAdjacentComments(BACKEND_EXAMPLE_TEXT, APPROX_KEY);
+    assert.ok(comments.length > 0, `${APPROX_KEY} 须有紧邻注释`);
+    const unsetSem = /未设|未设置|缺省/;
+    const offSem = /关闭|未开启|默认\s*`?false`?/;
+    assert.ok(unsetSem.test(comments), '注释须含「未设 / 未设置 / 缺省」类语义');
+    assert.ok(/true/.test(comments), '注释须点名 true');
+    assert.ok(/1/.test(comments), '注释须点名 1');
+    assert.ok(offSem.test(comments), '注释须含「关闭 / 未开启 / 默认 false」之一');
+    assert.equal(
+      /未设即开启|默认\s*`?true`?|默认已开启/.test(comments),
+      false,
+      '不得写「未设即开启 / 默认 true / 默认已开启」',
+    );
+  });
+
+  it('UT-DOC-APPROX-03: 部署文档 §3 后端表第一列含 AI_APPROX_CACHE_ENABLED', () => {
+    assert.ok(
+      tableNames.has(APPROX_KEY),
+      `§3 表缺失键: ${APPROX_KEY}（须进 §3 表第一列，散文/§6 不足）`,
+    );
+  });
+
+  it('UT-DOC-APPROX-04: §3 同行说明：默认关闭；生产是否打开属运维', () => {
+    const row = findTableRowForName(section3, APPROX_KEY);
+    assert.ok(row, `§3 表须有第一列为 ${APPROX_KEY} 的数据行`);
+    assert.ok(
+      /默认关闭|默认\s*`?false`?|未设.*关闭|非\s*`?true`?\/`?1`?\s*关闭/.test(row),
+      '说明须可判定默认关闭',
+    );
+    assert.ok(/运维|S32/.test(row), '须写明生产是否打开属运维或点名 S32');
+    assert.equal(
+      /生产必须打开|必须设为\s*`?true`?/.test(row),
+      false,
+      '不得写生产必须打开 / 必须设为 true',
+    );
+    assert.equal(
+      /代码默认已开启|默认已开启/.test(row),
+      false,
+      '不得把代码默认写成已开启',
+    );
+  });
+
+  it('UT-DOC-APPROX-05: 白皮书含键名与同一默认关闭语义', () => {
+    assert.ok(securityAiGuardText.includes(APPROX_KEY), `白皮书须出现 ${APPROX_KEY}`);
+    assert.ok(
+      approxCacheDocDefaultOff(securityAiGuardText),
+      '同一段落或相邻句须写明代码默认未开启',
+    );
+    assert.equal(
+      /默认已开启/.test(securityAiGuardText),
+      false,
+      '不得写默认已开启',
+    );
+  });
+
+  it('UT-DOC-APPROX-06: 后端业务源码存在 process.env.AI_APPROX_CACHE_ENABLED 访问形，且落在开关真实读路径', () => {
+    assert.ok(
+      hasProcessEnvAccess(backendCorpus, APPROX_KEY),
+      `backend/src/**（排除 tests）须出现 process.env.${APPROX_KEY}；仅 env. 属性读不足`,
+    );
+
+    const deadFixture = [
+      'export function readApproxCacheEnabledEnv() {',
+      '  return process.env.AI_APPROX_CACHE_ENABLED;',
+      '}',
+      'export function isApproxCacheEnabled(env = process.env) {',
+      '  const raw = env.AI_APPROX_CACHE_ENABLED;',
+      '  return raw === \'true\';',
+      '}',
+    ].join('\n');
+    assert.equal(
+      approxCacheSwitchHasProcessEnvAccess(deadFixture),
+      false,
+      '夹具 A：无调用方导出函数内的 process.env 字面不得 PASS',
+    );
+
+    const liveFixture = [
+      'export function isApproxCacheEnabled(env = process.env) {',
+      '  const raw = (env == null || env === process.env)',
+      '    ? process.env.AI_APPROX_CACHE_ENABLED',
+      '    : env.AI_APPROX_CACHE_ENABLED;',
+      '  return raw === \'true\' || raw === \'1\';',
+      '}',
+    ].join('\n');
+    assert.equal(
+      approxCacheSwitchHasProcessEnvAccess(liveFixture),
+      true,
+      '夹具 B：isApproxCacheEnabled 函数体内的访问形须 PASS',
+    );
+
+    const commentOnlyFixture = [
+      'export function isApproxCacheEnabled(env = process.env) {',
+      '  // process.env.AI_APPROX_CACHE_ENABLED',
+      '  const raw = env.AI_APPROX_CACHE_ENABLED;',
+      '  return Boolean(raw);',
+      '}',
+    ].join('\n');
+    assert.equal(
+      approxCacheSwitchHasProcessEnvAccess(commentOnlyFixture),
+      false,
+      '注释口头访问形不得 PASS',
+    );
+
+    assert.equal(
+      approxCacheSwitchHasProcessEnvAccess(approxCacheSrc),
+      true,
+      `${APPROX_CACHE_SRC_PATH} 的 isApproxCacheEnabled 读路径须含 process.env.${APPROX_KEY}`,
+    );
+  });
+
+  it('UT-DOC-APPROX-07: 三方合取：example、§3、白皮书同时含该键；开关读路径访问形齐全', () => {
+    assert.ok(backendExampleKeys.has(APPROX_KEY), `example 缺失: ${APPROX_KEY}`);
+    assert.ok(tableNames.has(APPROX_KEY), `§3 表缺失: ${APPROX_KEY}`);
+    assert.ok(securityAiGuardText.includes(APPROX_KEY), `白皮书缺失: ${APPROX_KEY}`);
+    assert.ok(
+      hasProcessEnvAccess(backendCorpus, APPROX_KEY),
+      `后端源码缺失 process.env.${APPROX_KEY}`,
+    );
+    assert.equal(
+      approxCacheSwitchHasProcessEnvAccess(approxCacheSrc),
+      true,
+      `开关读路径缺失 process.env.${APPROX_KEY}（死函数字面不算）`,
+    );
+  });
+
+  it('UT-DOC-APPROX-08: 既有 AI_REQUIRE_SIGNED_HEADERS 等行不破', () => {
+    for (const key of ['AI_REQUIRE_SIGNED_HEADERS', 'AI_METRICS_TOKEN']) {
+      assert.ok(backendExampleKeys.has(key), `example 须仍含 ${key}`);
+      assert.ok(tableNames.has(key), `§3 表须仍含 ${key}`);
+      assert.ok(
+        hasProcessEnvAccess(backendCorpus, key),
+        `业务源码须仍有 process.env.${key}`,
+      );
+    }
+  });
+
+  it('UT-DOC-APPROX-09: isApproxCacheEnabled 默认返回值保持关闭', async () => {
+    const { isApproxCacheEnabled, setApproxCacheEnabledOverride } = await import(
+      '../answer-approx-cache.js'
+    );
+    const saved = process.env.AI_APPROX_CACHE_ENABLED;
+    try {
+      setApproxCacheEnabledOverride(null);
+      delete process.env.AI_APPROX_CACHE_ENABLED;
+      assert.equal(isApproxCacheEnabled(), false, '未设 env 时须返回 false');
+
+      for (const v of ['false', '0', '', 'yes']) {
+        process.env.AI_APPROX_CACHE_ENABLED = v;
+        assert.equal(
+          isApproxCacheEnabled(),
+          false,
+          `非 true/1 须关闭: ${JSON.stringify(v)}`,
+        );
+      }
+      for (const v of ['true', '1', 'TRUE']) {
+        process.env.AI_APPROX_CACHE_ENABLED = v;
+        assert.equal(
+          isApproxCacheEnabled(),
+          true,
+          `trim 后小写 ∈ {true,1} 须开启: ${JSON.stringify(v)}`,
+        );
+      }
+    } finally {
+      setApproxCacheEnabledOverride(null);
+      if (saved === undefined) delete process.env.AI_APPROX_CACHE_ENABLED;
+      else process.env.AI_APPROX_CACHE_ENABLED = saved;
+    }
+  });
+
+  it('UT-DOC-APPROX-10: 边界：不改 S27 命中契约；不要求生产打开；不改 qa.yml', async () => {
+    const { isApproxCacheEnabled, setApproxCacheEnabledOverride } = await import(
+      '../answer-approx-cache.js'
+    );
+    const thisSrc = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8');
+    assert.equal(
+      /qa\.yml/.test(thisSrc) && /须改\s*qa\.yml|readFileSync\([^)]*qa\.yml/.test(thisSrc),
+      false,
+      '本表 PASS 不要求改 qa.yml',
+    );
+    assert.ok(
+      thisSrc.includes('backend/.env.example') || BACKEND_EXAMPLE.includes('.env.example'),
+      '本表额外锁 example',
+    );
+    assert.ok(DEPLOY_DOC.endsWith('deployment-and-operations.md'), '本表额外锁部署 §3');
+    assert.ok(
+      backendExampleKeys.has(APPROX_KEY) && tableNames.has(APPROX_KEY),
+      '不得以白皮书点名替代 example / §3 缺键',
+    );
+    assert.ok(securityAiGuardText.includes(APPROX_KEY), '白皮书仍须点名该键（对齐 §2.66）');
+
+    const saved = process.env.AI_APPROX_CACHE_ENABLED;
+    try {
+      setApproxCacheEnabledOverride(null);
+      delete process.env.AI_APPROX_CACHE_ENABLED;
+      assert.equal(
+        isApproxCacheEnabled(),
+        false,
+        'PASS 不要求进程把开关设为 true；未设时保持关闭',
+      );
+    } finally {
+      if (saved === undefined) delete process.env.AI_APPROX_CACHE_ENABLED;
+      else process.env.AI_APPROX_CACHE_ENABLED = saved;
+    }
+  });
+
+  it('UT-DOC-APPROX-11: generate 路径经 isApproxCacheEnabled() 读开关，禁止死函数凑绿', () => {
+    assert.ok(
+      /from\s+['"]\.\/answer-approx-cache\.js['"]/.test(serverExpressSrc),
+      'generate 入口须从 answer-approx-cache.js 导入开关判定',
+    );
+    assert.ok(
+      /\bisApproxCacheEnabled\s*\(\s*\)/.test(serverExpressSrc),
+      'server-express.js 的 generate 路径须调用 isApproxCacheEnabled()',
+    );
+    assert.equal(
+      approxCacheSwitchHasProcessEnvAccess(approxCacheSrc),
+      true,
+      '仓库真实 answer-approx-cache.js 的开关读路径须含 process.env 访问形',
+    );
+
+    const deadReader = extractExportedFunction(approxCacheSrc, 'readApproxCacheEnabledEnv');
+    if (deadReader) {
+      const enableFn = stripJsComments(extractExportedFunction(approxCacheSrc, 'isApproxCacheEnabled'));
+      assert.ok(
+        /\breadApproxCacheEnabledEnv\s*\(/.test(enableFn),
+        '若存在只读 process.env 的导出函数，则须被 isApproxCacheEnabled 调用',
+      );
+    } else {
+      const stripped = stripJsComments(approxCacheSrc);
+      assert.equal(
+        /export function readApproxCacheEnabledEnv/.test(stripped),
+        false,
+        '不得保留无调用方的 readApproxCacheEnabledEnv 死导出',
+      );
+    }
+  });
+});
+
