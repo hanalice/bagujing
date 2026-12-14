@@ -47,7 +47,6 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 
 | ID  | 提出日 | 角色 | 问题 | 推荐 |
 | --- | --- | --- | --- | --- |
-| S31 | 2026-12-06 | Security | 无效 client token 达阈值后的冷却封禁键：按 IP，还是按 clientId+IP？（裸 clientId 会误伤共享的 web 客户端） | 按 IP 冷却；达阈计数仍按 clientId 聚合 |
 
 ---
 
@@ -158,6 +157,8 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S332 | fix | user | auto | done | 220 | low | RUM：VITE_RUM_ENDPOINT 纳入 frontend/.env.example 与部署文档 §3（E17 三方一致；默认空=禁用） |
 | S333 | fix | user | manual | done | 230 | high | 生产宿主注入 VITE_RUM_ENDPOINT 并重建前端（运维，禁止把真实 endpoint 写入仓库） |
 | S34 | fix | user | auto | done | 240 | low | iPhone/iPad 底栏不被 Safari 工具栏裁切：壳高 100dvh（vh 后备），安全区留白加在底栏 4rem 之外 |
+| S334 | fix | scan | auto | todo | 250 | high | S31 落盘：无效 client token 达阈后按 IP 冷却；计数仍按 clientId（对齐 S15） |
+| S335 | fix | scan | auto | todo | 260 | high | 题目解析页非答案 v-html 字段消毒与答案区 ALLOWED_TAGS/ATTR 对齐 |
 
 
 ---
@@ -624,6 +625,18 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 - **不做**：改内部滚动模型（`html/body/#app` 仍 `overflow: hidden`，中间 `main` 自己滚）；改路由或 tab 文案；去掉 `viewport-fit=cover`；用桌面设备模拟器当验收。
 - **residual**：桌面浏览器三种视口一样高，模拟器看不出工具栏遮挡。不认识 `dvh` 的旧浏览器仍是 `100vh`。
 
+### S334
+
+- **做**：`backend/src/security/ai-guard.js` 在强制验签路径上，无效 `x-client-token` 的失败计数仍按 **`clientId`** 聚合（对齐 **S15**，默认阈值 6，单测可注入 `clientTokenBruteThreshold`）。当累计达到阈值时，将该次请求的客户端 IP（既有 `getIpFromRequest`）写入**冷却集合**，冷却键为 **IP**（禁止裸 `clientId`、禁止 `clientId+IP` 复合键）。冷却时长写死可注入（如 `clientTokenCooldownMs`，默认 15 分钟）。冷却期内，来自该 IP 的 AI 路由在强制验签开启时直接 HTTP **403**，审计 `reason === 'client_token_bruteforce'`（与 S15 达阈 reason 同名）。同 `clientId`、不在冷却中的其它 IP 未单独达阈时，无效 token 仍为 **401** / `invalid_client_token`。单测 `it()` 标题含用例 ID：假时钟下 IP-A 达阈后冷却期内再请求仍 403；冷却结束后不再仅因旧冷却条目 403；同 clientId 的 IP-B 未达阈时仍为 401（证明冷却键是 IP）。可同步 `docs/security-ai-guard.md`：去掉「待决 **S31**」措辞，写明达阈后按 IP 冷却、计数仍按 clientId；文末「自动封禁与冷却」在本项合入后标为已完成或拆注「进程内 IP 冷却已落地（**S334**）」。可同步 `docs/test_cases.md`。
+- **不做**：改 `AI_REQUIRE_SIGNED_HEADERS` 默认值；改生产默认阈值数字（除单测注入）；按裸 `clientId` 冷却；要求 Redis 必选或跨进程共享冷却；实现 WAF / IP 信誉库；改 HMAC 六头集合或算法。
+- **residual**：无 Redis 时计数与冷却仍单进程有效；日切 `refreshDailyStateIfNeeded` 清空 `riskEvents` 可保留，冷却集合以 TTL 为准。跨 worker 共享冷却若需要另开条目。
+
+### S335
+
+- **做**：`frontend/src/views/ProblemItem.vue` 中经 `v-html` 展示的非答案字段（至少 `name` / `analysis` / `moreAsk`；若同文件其它字段也走裸 `DOMPurify.sanitize` 并 `v-html` 则一并纳入）改为使用与 `answer-rich-text.ts` / `rich-text-allowlist.ts` 相同的 `ALLOWED_TAGS` / `ALLOWED_ATTR`（可复用既有消毒函数或抽共享封装）。单测 `it()` 标题含用例 ID：含 `<script>` 或 `javascript:` 的输入消毒后不进 DOM；`img` / `iframe` 不保留；既有答案区三字段 / legacy 用例与 `UT-FE-ANSWER-07`/`09` 语义不破（其它字段仍可 `v-html`，但消毒面与答案区对齐）。可同步 `docs/test_cases.md`。
+- **不做**：改答案三字段 / legacy 管线（`structuredFieldToSafeHtml` / `legacyAnswerToSafeHtml`）既有行为；放宽白名单；改后端 `html-sanitizer.js` 或入库路径；改助教 `assistant-markdown.ts`（**S20** 已对齐）。
+- **residual**：题库侧服务端字段若未消毒仍依赖前端白名单；默认 DOMPurify 已剥事件属性，本项收紧标签面。C42 residual「其它字段 DOMPurify 保持不动」由本项收口。
+
 ## 修订记录
 
 
@@ -739,3 +752,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-13 | S333 完成：发版构建已注入 VITE_RUM_ENDPOINT 并发布上线（PR #145；真实 endpoint 未进仓库） |
 | 2026-12-13 | S30 完成：三方对齐 AI_APPROX_CACHE_ENABLED：.env.example + 部署文档 §3 + 白皮书一句（默认 false）（PR #147 已合入） |
 | 2026-12-13 | S32 完成：生产宿主已将 AI_APPROX_CACHE_ENABLED 设为 true（代码与仓库默认仍为 false） |
+| 2026-12-13 | 周扫描：逾期待决 S31 按推荐落盘为 auto S334（达阈后按 IP 冷却，计数仍按 clientId）；新增 auto S335（题目解析页非答案 v-html 白名单对齐）；待决表清空；V2 保持 auto+todo |
