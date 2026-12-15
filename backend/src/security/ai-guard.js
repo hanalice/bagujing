@@ -369,6 +369,10 @@ export function createAiGuard({
   jwtSecret = null,
   /** 单测可注入；生产默认 6。无效 client token 按 clientId 累计到此阈值后 403。 */
   clientTokenBruteThreshold = undefined,
+  /** 单测可注入；生产默认 15 分钟。达阈后按 IP 冷却的时长。 */
+  clientTokenCooldownMs = undefined,
+  /** 单测假时钟；缺省用 Date.now。 */
+  nowFn = undefined,
 } = {}) {
   const JWT_SECRET = jwtSecret || process.env.AI_JWT_SECRET || 'change_me_jwt_secret';
   const credentials = parseClientCredentials(process.env.AI_CLIENT_CREDENTIALS || 'web:change_me');
@@ -383,6 +387,11 @@ export function createAiGuard({
     clientTokenBruteThreshold === undefined || clientTokenBruteThreshold === null
       ? NaN
       : Number(clientTokenBruteThreshold);
+  const injectedCooldown =
+    clientTokenCooldownMs === undefined || clientTokenCooldownMs === null
+      ? NaN
+      : Number(clientTokenCooldownMs);
+  const readNow = () => (typeof nowFn === 'function' ? Number(nowFn()) : Date.now());
 
   const config = {
     enabled: String(process.env.AI_GUARD_ENABLED ?? 'true').toLowerCase() !== 'false',
@@ -408,6 +417,9 @@ export function createAiGuard({
     // S15：按 clientId 聚合；默认 6，单测可通过 createAiGuard({ clientTokenBruteThreshold }) 注入
     clientTokenBruteThreshold:
       Number.isFinite(injectedBrute) && injectedBrute >= 1 ? Math.trunc(injectedBrute) : 6,
+    // S334：冷却键只认 IP；默认 15 分钟，单测可注入 clientTokenCooldownMs
+    clientTokenCooldownMs:
+      Number.isFinite(injectedCooldown) && injectedCooldown >= 1 ? Math.trunc(injectedCooldown) : 15 * 60 * 1000,
     auditFilePath: process.env.AI_AUDIT_FILE_PATH
       ? path.resolve(process.cwd(), process.env.AI_AUDIT_FILE_PATH)
       : path.resolve(process.cwd(), 'data/ai-audit.ndjson'),
@@ -421,6 +433,8 @@ export function createAiGuard({
   const routeIpMinute = new Map();
   const clientConcurrency = new Map();
   const riskEvents = new Map();
+  // S334：冷却集合键仅为 IP（禁止 clientId、禁止 clientId+IP）。日切不清空，到期按 TTL 删除。
+  const clientTokenIpCooldown = new Map();
   const nonceCache = new Set(); // Fallback for when Redis is missing
 
   // Prometheus-style metrics
@@ -766,6 +780,31 @@ export function createAiGuard({
     return next;
   };
 
+  /**
+   * 该 IP 是否仍在 S334 冷却期内。到期条目当场删除，避免旧冷却单独导致 403。
+   * @param {string} ip getIpFromRequest 的返回值
+   * @param {number} now 当前毫秒时间戳
+   */
+  const ipCoolingDown = (ip, now) => {
+    const key = String(ip || '');
+    const until = clientTokenIpCooldown.get(key);
+    if (until == null) return false;
+    if (now >= until) {
+      clientTokenIpCooldown.delete(key);
+      return false;
+    }
+    return true;
+  };
+
+  /**
+   * 把达阈那一次请求的客户端 IP 写入冷却集合。键只有 IP。
+   * @param {string} ip
+   * @param {number} now
+   */
+  const armIpCooldown = (ip, now) => {
+    clientTokenIpCooldown.set(String(ip || ''), now + config.clientTokenCooldownMs);
+  };
+
   const releaseConcurrency = (clientId) => {
     const value = clientConcurrency.get(clientId) || 0;
     if (value <= 1) {
@@ -823,8 +862,13 @@ export function createAiGuard({
       return reject({ req, res, status: 401, message: 'Invalid client id', reason: 'invalid_client_id', clientId, routeKey });
     }
 
-    const now = Date.now();
+    const now = readNow();
     if (forceSignatureCheck) {
+      const cooldownIp = getIpFromRequest(req);
+      if (ipCoolingDown(cooldownIp, now)) {
+        return reject({ req, res, status: 403, message: 'Client temporarily blocked', reason: 'client_token_bruteforce', clientId, routeKey });
+      }
+
       const clientToken = String(req.header('x-client-token') || '').trim();
       const tsRaw = String(req.header('x-ts') || '').trim();
       const nonce = String(req.header('x-nonce') || '').trim();
@@ -837,7 +881,9 @@ export function createAiGuard({
 
       if (!safeEqualText(clientToken, secret)) {
         const attempts = trackRisk({ clientId });
-        if (attempts >= config.clientTokenBruteThreshold) {
+        // 只在跨过阈值的那一次把当前 IP 冷却。计数仍按 clientId，其它 IP 未跨阈则继续 401。
+        if (attempts === config.clientTokenBruteThreshold) {
+          armIpCooldown(getIpFromRequest(req), now);
           return reject({ req, res, status: 403, message: 'Client temporarily blocked', reason: 'client_token_bruteforce', clientId, routeKey });
         }
         return reject({ req, res, status: 401, message: 'Invalid client token', reason: 'invalid_client_token', clientId, routeKey });
