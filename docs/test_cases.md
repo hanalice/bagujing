@@ -1910,6 +1910,20 @@ C22 合入后 problems 关键字召回主路径改为 FTS（失败回退 LIKE）
 | UT-DOC-APPROX-10 | 边界：不改 S27 命中契约；不要求生产打开；不改 `qa.yml` | 前置：只读本小节与 backlog S30；对照 §2.65 / §2.66 / §3.32；本表读取文件列表。 | 1. PASS **不**要求改 `approx_cached_answer` / `approx_cache_invalidated`、个性化门禁、归一化键或模型版本失效；那些仍由 §2.65 / §3.32 判定；<br>2. PASS **不**要求进程 `AI_APPROX_CACHE_ENABLED=true`、不要求改 PM2/宿主生产 env、不要求改 `qa.yml`；<br>3. §2.66 `UT-DOC-ALIGN-08` 仍锁白皮书点名；本表额外锁 example + 部署 §3，不得以 S29 白皮书 PASS 替代 example/§3 缺键。 |
 | UT-DOC-APPROX-11 | generate 路径经 `isApproxCacheEnabled()` 读开关，禁止死函数凑绿 | 前置：只读 `backend/src/server-express.js` 与 `answer-approx-cache.js`；复用 UT-DOC-APPROX-06 的读路径判定。 | 1. `server-express.js` 的 generate 路径须出现 `isApproxCacheEnabled()` 调用；该调用即 `answer/generate` 判定近似缓存是否启用的入口；<br>2. 仓库真实 `answer-approx-cache.js` 上 UT-DOC-APPROX-06 读路径判定为真；若存在只读 `process.env` 的导出函数，则该函数须被 `isApproxCacheEnabled` 调用；无调用方的导出字面 **不得** 使本行或 06 PASS；<br>3. 本行不启动 Express，不要求生产把开关设为 `true`。 |
 
+### 2.69 S334 无效 client token 达阈后按 IP 冷却（`backend/src/tests/ai-guard-token-cooldown.test.js` → `ai-guard.js`）
+
+对应 **S334**（`docs/backlog.md` §S334）。计数仍按 **`clientId`**（对齐 **S15**）。跨过阈值的那一次请求把它的客户端 IP（`getIpFromRequest`）写入冷却集合，键**只有 IP**。冷却期内该 IP 在强制验签开启时直接 **403** / `client_token_bruteforce`。冷却结束不得仅因旧条目 403。同 `clientId` 的其它 IP 未跨阈时仍为 **401** / `invalid_client_token`。`it()` 标题须含下表 ID。
+
+**不做**：改 `AI_REQUIRE_SIGNED_HEADERS` 默认值；改生产默认阈值 6；按裸 `clientId` 或 `clientId+IP` 冷却；要求 Redis 或跨进程共享冷却。
+
+**residual**：无 Redis 时计数与冷却仍单进程。日切可清空 `riskEvents`，冷却集合以 TTL 为准。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| UT-TOKEN-COOL-01 | 假时钟下 IP-A 达阈后冷却期内再请求仍 403 | 前置：`AI_REQUIRE_SIGNED_HEADERS=true`；`createAiGuard({ clientTokenBruteThreshold: 3, clientTokenCooldownMs: 60000, nowFn })`；IP-A 连续 3 次错误 `x-client-token`（签名各不相同）后，时钟前进不到 60s，同 IP 再请求一次。 | 1. 达阈那次 HTTP **403**，`reason === 'client_token_bruteforce'`；<br>2. 冷却期内再请求仍 **403** / `client_token_bruteforce`，且不调用 `next()`；<br>3. 响应 JSON 为 `{ code: 403, message: 'Client temporarily blocked' }`。 |
+| UT-TOKEN-COOL-02 | 冷却结束后不再仅因旧冷却条目 403 | 前置：同 UT-TOKEN-COOL-01 把 IP-A 送入冷却；`nowFn` 前进到 `>=` 冷却截止时刻；同 IP 再发一次错误 token。未注入 `clientTokenCooldownMs` 时默认时长为 15 分钟，本行用注入值锁「到期即失效」。 | 1. 到期后的错误 token 为 HTTP **401** / `invalid_client_token`，**不是** 403；<br>2. 不得仅因已过期的冷却条目继续 403；<br>3. 不调用 `next()`。 |
+| UT-TOKEN-COOL-03 | 同 clientId 的 IP-B 未达阈时仍为 401 | 前置：IP-A 已把共享 `clientId` 计数推过阈值并进入冷却；IP-B（另一 `x-forwarded-for`）只发 1 次错误 token，签名与 IP-A 不同。 | 1. IP-B 为 HTTP **401**，JSON `{ code: 401, message: 'Invalid client token' }`，审计 `reason === 'invalid_client_token'`；<br>2. IP-B **不得** 403（证明冷却键不是裸 `clientId`，也不是 `clientId+IP` 误伤未冷却 IP）；<br>3. IP-A 在冷却期内仍为 403。 |
+
 ---
 
 ## 3. 安全防护与集成测试用例 (Security & Integration)

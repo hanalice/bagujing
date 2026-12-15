@@ -43,7 +43,7 @@
 - **威胁**：任意客户端伪造请求直接消耗模型额度。
 - **策略**：当 `AI_REQUIRE_SIGNED_HEADERS=true` 时，请求必须携带 `X-Client-Id`、`X-Client-Token`、`X-Signature` 等签名头（有登录会话也不例外，见 **B31**）。
 - **结果**：开关打开后，缺头或验签失败直接 `401`（如 `Missing AI auth headers`）。
-- **部分风控（S15）**：强制验签路径上，无效 `x-client-token` 的失败计数按 **`clientId`** 聚合（不按每次可变 `signature` 分桶）。未达阈仍返回 `401` / `invalid_client_token`；达阈后对该失败路径返回 HTTP **403**，审计 `reason === 'client_token_bruteforce'`。完整「自动封禁与冷却」另见待决 **S31**，文末清单保持未完成。
+- **部分风控（S15 / S334）**：强制验签路径上，无效 `x-client-token` 的失败计数按 **`clientId`** 聚合（不按每次可变 `signature` 分桶）。未达阈仍返回 `401` / `invalid_client_token`。累计达到阈值时，把**该次请求的客户端 IP** 写入进程内冷却集合（冷却键仅为 IP，默认 15 分钟）；冷却期内该 IP 的 AI 路由在强制验签开启时直接 HTTP **403**，审计 `reason === 'client_token_bruteforce'`。同 `clientId`、未进入冷却的其它 IP，无效 token 仍为 `401`。跨进程共享与自动拉黑仍未完成。
 
 ### 4.2 请求重放
 
@@ -229,6 +229,6 @@ sha256Hex(`${method}:${path}:${JSON.stringify(body)}`)
 - [x] 有 Redis 时日配额计数走 Redis（`q:` 日键，**S13**）；无 Redis 回退内存 Map
 - [ ] 配额完全态（用户/角色配额、月配额等仍未完成；日计数已见上条）
 - [ ] 接入 WAF / 网关层 Bot 防护与 IP 信誉库
-- [ ] 自动封禁与冷却机制（命中风控规则后自动拉黑；已有无效 client token 按 clientId 达阈 403/`client_token_bruteforce`（**S15**），完整封禁/冷却另见 **S31**）
+- [ ] 自动封禁与冷却机制（命中风控规则后自动拉黑 / 跨进程共享仍未完成；进程内 IP 冷却已落地（**S334**）：达阈后按 IP 冷却、计数仍按 clientId）
 - [ ] 成本告警闭流（80% 预警，100% 熔断并通知）
 - [ ] 审计可视化报表（按用户/角色成本分析）
