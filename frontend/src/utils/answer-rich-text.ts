@@ -7,13 +7,21 @@ import { marked } from 'marked'
 import { ALLOWED_ATTR, ALLOWED_TAGS } from './rich-text-allowlist'
 
 /**
- * 按答案白名单消毒 HTML，去掉脚本、事件属性和 javascript: 链接。
+ * 按共用白名单消毒 HTML，供答案区管线与题目解析页非答案 v-html 字段复用。
+ * 去掉脚本、事件属性、javascript: 链接，以及 img / iframe。
  */
-function sanitizeAnswerHtml(html: string): string {
+export function sanitizeRichHtml(html: string): string {
   return DOMPurify.sanitize(html, {
     ALLOWED_TAGS: [...ALLOWED_TAGS],
     ALLOWED_ATTR: [...ALLOWED_ATTR],
   })
+}
+
+/**
+ * 答案区内部入口：行为与 sanitizeRichHtml 相同，避免两套管线分叉。
+ */
+function sanitizeAnswerHtml(html: string): string {
+  return sanitizeRichHtml(html)
 }
 
 /**
