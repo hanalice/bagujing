@@ -1,6 +1,6 @@
 /**
  * E11：提交说明校验脚本共用（feat 四段 / refactor 三段 / 轻量 type 有正文）。
- * 用例 ID 与 docs/test_cases.md §2.37 对齐。
+ * 用例 ID 与 docs/ops-test-cases.md §2.37 对齐。
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dirname, '../../..');
+const REPO_ROOT = path.resolve(__dirname, '../..');
 const CHECK_SCRIPT = path.join(REPO_ROOT, 'scripts/check-commit-msg.sh');
 const HOOK_PATH = path.join(REPO_ROOT, '.githooks/commit-msg');
 const SANDBOX_PATH = path.join(REPO_ROOT, 'scripts/automation/lib/git-sandbox.sh');

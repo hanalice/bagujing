@@ -20,11 +20,11 @@ import {
   main,
   parseArgs,
   runLogAnalyze,
-} from '../../../scripts/automation/process-log-analyze.js';
-import { analyzePipelineLogs } from '../../../scripts/automation/process-log-parse.js';
-import { applyLogProposals } from '../../../scripts/automation/process-log-write.js';
+} from '../../scripts/automation/process-log-analyze.js';
+import { analyzePipelineLogs } from '../../scripts/automation/process-log-parse.js';
+import { applyLogProposals } from '../../scripts/automation/process-log-write.js';
 
-const ROOT = path.resolve(import.meta.dirname, '../../..');
+const ROOT = path.resolve(import.meta.dirname, '../..');
 const CLI_PATH = path.join(ROOT, 'scripts/automation/process-log-analyze.js');
 const CRON_SHELL = path.join(ROOT, 'scripts/automation/process-log-analyze-cron.sh');
 const PROCESS_DECIDE = path.join(ROOT, 'scripts/automation/process-decide.js');

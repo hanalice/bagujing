@@ -1,16 +1,16 @@
 /**
  * 真实全栈冒烟（E18）契约测试：结论判定纯函数 + 默认质量门禁不接入冒烟。
- * 用例 ID 与 docs/test_cases.md §2.64 对齐（UT-SMOKE-*）。
+ * 用例 ID 与 docs/ops-test-cases.md §2.64 对齐（UT-SMOKE-*）。
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { judgeSmokeRun } from '../../../scripts/smoke/judge-smoke.mjs';
+import { judgeSmokeRun } from '../../scripts/smoke/judge-smoke.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PROJECT_ROOT = path.resolve(__dirname, '../../..');
+const PROJECT_ROOT = path.resolve(__dirname, '../..');
 
 const PASS_OUTPUT = '  ✓ 1 SMOKE-01 (510ms)\n  5 passed (4.4s)\n';
 

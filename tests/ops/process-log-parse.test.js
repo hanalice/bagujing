@@ -15,9 +15,9 @@ import {
   clusterReasonProposals,
   IGNORED_REASONS,
   MAX_EXCERPT_CHARS,
-} from '../../../scripts/automation/process-log-parse.js';
+} from '../../scripts/automation/process-log-parse.js';
 
-const ROOT = path.resolve(import.meta.dirname, '../../..');
+const ROOT = path.resolve(import.meta.dirname, '../..');
 const PROCESS_DECIDE = path.join(ROOT, 'scripts/automation/process-decide.js');
 const DAILY_FIX = path.join(ROOT, 'scripts/automation/daily-fix.sh');
 const PROCESS_BACKLOG = path.join(ROOT, 'docs/process-backlog.md');

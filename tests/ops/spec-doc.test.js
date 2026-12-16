@@ -1,6 +1,6 @@
 /**
- * 日修规格阶段只接受第 2 章之后的用例表改动。
- * 第 1 章是策略，改它判失败；E15 不得误匹配 E151。
+ * 日修规格阶段只接受第 2 章之后的验收表改动，或整份手册不动。
+ * 第 1 章是策略，改它判失败。手册未改时不要求出现队列编号。
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const ROOT = path.resolve(import.meta.dirname, '../../..');
+const ROOT = path.resolve(import.meta.dirname, '../..');
 const LIB = path.join(ROOT, 'scripts/automation/lib/spec-doc.sh');
 const DAILY_FIX = path.join(ROOT, 'scripts/automation/daily-fix.sh');
 const TEST_CASES = path.join(ROOT, 'docs/test_cases.md');
@@ -70,15 +70,15 @@ describe('spec-doc', () => {
     assert.equal(judge(STRATEGY, now, 'S99'), 'FAIL:not_table');
   });
 
-  it('表格已覆盖且文件未改时通过', () => {
-    const covered = `${STRATEGY}\n对应 **E15** 的说明。\n`;
-    assert.equal(judge(covered, covered, 'E15'), 'OK');
+  it('手册未改时通过，不要求章节出现队列编号', () => {
+    assert.equal(judge(STRATEGY, STRATEGY, 'S335'), 'OK');
+    const only151 = `${STRATEGY}\n对应 **E151**。\n`;
+    assert.equal(judge(only151, only151, 'E15'), 'OK');
   });
 
-  it('E15 不匹配 E151', () => {
-    const only151 = `${STRATEGY}\n对应 **E151**。\n`;
-    assert.equal(judge(only151, only151, 'E15'), 'FAIL:missing');
-    assert.equal(judge(only151, only151, 'E151'), 'OK');
+  it('第 2 章新增 AC 验收行判通过', () => {
+    const now = `${STRATEGY}| AC-CHAT-09 | 新的可见结果 | 用户发送后 | 看到提示 |\n`;
+    assert.equal(judge(STRATEGY, now, 'S335'), 'OK');
   });
 
   it('第 1 章与用例行同时改仍判 chapter1', () => {

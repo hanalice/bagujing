@@ -1,6 +1,6 @@
 /**
  * S2：Guard 非 debug 路径去掉常开 console.log。
- * 用例 ID 对齐 docs/test_cases.md §2.32。
+ * 「不扩展新日志平台」的范围在 docs/backlog.md 的 S2，不在验收手册。
  */
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -469,19 +469,19 @@ describe('S2: Guard 非 debug 路径去掉常开 console.log', () => {
   });
 
   it('UT-GUARD-NOISE-07: 不做：不要求扩展新日志平台', () => {
-    // PASS 仅约束 stub console.* 与既有 NDJSON/SQL；与 backlog「不做：扩展新的日志平台」一致
+    // 范围写在 backlog 的 S2，验收手册不再抄「不做」。
     const doc = fs.readFileSync(
-      path.resolve(__dirname, '../../../docs/test_cases.md'),
+      path.resolve(__dirname, '../../../docs/backlog.md'),
       'utf8',
     );
-    const section = doc.slice(doc.indexOf('### 2.32'), doc.indexOf('## 3. 安全防护'));
-    assert.ok(section.includes('UT-GUARD-NOISE-07'));
+    const start = doc.indexOf('### S2');
+    const end = doc.indexOf('### S3');
+    const section = doc.slice(start, end);
+    assert.ok(start >= 0 && end > start);
     assert.ok(
       section.includes('扩展新的日志平台') || section.includes('扩展新日志平台'),
       '契约须写明不做扩展新日志平台',
     );
-    assert.ok(section.includes('console'));
-    assert.ok(section.includes('NDJSON') || section.includes('SQL'));
     // 运行时探针：本用例自身不依赖任何外部日志 sink
     assert.equal(typeof createAiGuard, 'function');
   });

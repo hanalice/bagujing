@@ -31,16 +31,16 @@ import {
   main,
   parseArgs,
   runAuditRank,
-} from '../../../scripts/automation/audit-reason-cli.js';
+} from '../../scripts/automation/audit-reason-cli.js';
 import {
   MIN_SAMPLES,
   rankAuditReasons,
-} from '../../../scripts/automation/audit-reason-rank.js';
-import { applyAuditProposals } from '../../../scripts/automation/audit-reason-write.js';
-import { AUTOMATION_KIND as F13_KIND } from '../../../scripts/automation/process-log-analyze.js';
+} from '../../scripts/automation/audit-reason-rank.js';
+import { applyAuditProposals } from '../../scripts/automation/audit-reason-write.js';
+import { AUTOMATION_KIND as F13_KIND } from '../../scripts/automation/process-log-analyze.js';
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(import.meta.dirname, '../../..');
+const ROOT = path.resolve(import.meta.dirname, '../..');
 const CLI_PATH = path.join(ROOT, 'scripts/automation/audit-reason-cli.js');
 const CRON_SHELL = path.join(ROOT, 'scripts/automation/audit-reason-rank-cron.sh');
 const PROCESS_DECIDE = path.join(ROOT, 'scripts/automation/process-decide.js');

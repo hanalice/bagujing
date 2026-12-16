@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dirname, '../../..');
+const REPO_ROOT = path.resolve(__dirname, '../..');
 const DEPLOY_DOC = path.join(REPO_ROOT, 'docs/deployment-and-operations.md');
 const BACKEND_EXAMPLE = path.join(REPO_ROOT, 'backend/.env.example');
 const FRONTEND_EXAMPLE = path.join(REPO_ROOT, 'frontend/.env.example');
@@ -891,7 +891,7 @@ describe('2.68 S30 AI_APPROX_CACHE_ENABLED 纳入 example、部署 §3 与白皮
 
   it('UT-DOC-APPROX-09: isApproxCacheEnabled 默认返回值保持关闭', async () => {
     const { isApproxCacheEnabled, setApproxCacheEnabledOverride } = await import(
-      '../answer-approx-cache.js'
+      '../../backend/src/answer-approx-cache.js'
     );
     const saved = process.env.AI_APPROX_CACHE_ENABLED;
     try {
@@ -924,7 +924,7 @@ describe('2.68 S30 AI_APPROX_CACHE_ENABLED 纳入 example、部署 §3 与白皮
 
   it('UT-DOC-APPROX-10: 边界：不改 S27 命中契约；不要求生产打开；不改 qa.yml', async () => {
     const { isApproxCacheEnabled, setApproxCacheEnabledOverride } = await import(
-      '../answer-approx-cache.js'
+      '../../backend/src/answer-approx-cache.js'
     );
     const thisSrc = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8');
     assert.equal(

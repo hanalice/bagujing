@@ -28,5 +28,24 @@ if ! ./scripts/qa-report.sh; then
   exit 1
 fi
 
-echo "✅ [Git Hook] 全栈质量门禁校验通过，允许提交！"
+echo "🔧 [Git Hook] 正在执行运维工具回归 (ops-test.sh)..."
+
+# 2. 与产品 npm test 分开。失败同样取消提交。
+if ! ./scripts/ops-test.sh; then
+  echo ""
+  echo "❌ [Git Hook 拦截] 运维工具回归未通过，提交已被取消！"
+  echo "👉 用例见 docs/ops-test-cases.md。"
+  exit 1
+fi
+
+echo "📄 [Git Hook] 正在核对文档与代码是否一致 (docs-test.sh)..."
+
+if ! ./scripts/docs-test.sh; then
+  echo ""
+  echo "❌ [Git Hook 拦截] 文档一致性核对未通过，提交已被取消！"
+  echo "👉 用例见 docs/doc-consistency-cases.md。"
+  exit 1
+fi
+
+echo "✅ [Git Hook] 产品门禁、运维工具回归与文档一致性核对通过，允许提交！"
 exit 0

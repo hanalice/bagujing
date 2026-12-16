@@ -26,9 +26,9 @@ import {
   MIN_RATIO_DELTA,
   MAX_EXCERPT_CHARS,
   SUCCESS_REASONS,
-} from '../../../scripts/automation/audit-reason-rank.js';
+} from '../../scripts/automation/audit-reason-rank.js';
 
-const ROOT = path.resolve(import.meta.dirname, '../../..');
+const ROOT = path.resolve(import.meta.dirname, '../..');
 const DAILY_FIX = path.join(ROOT, 'scripts/automation/daily-fix.sh');
 const RANK_SRC = path.join(ROOT, 'scripts/automation/audit-reason-rank.js');
 const AI_GUARD = path.join(ROOT, 'backend/src/security/ai-guard.js');
