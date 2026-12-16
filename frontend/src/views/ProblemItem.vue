@@ -5,7 +5,7 @@
     import { useBreadcrumbStore } from '@/stores/breadcrumb'
     import LabelTag from '@/components/LabelTag.vue';
     import { normalizeStructuredAnswer } from '@/utils/normalizeStructuredAnswer';
-    import { legacyAnswerToSafeHtml, structuredFieldToSafeHtml } from '@/utils/answer-rich-text';
+    import { legacyAnswerToSafeHtml, sanitizeRichHtml, structuredFieldToSafeHtml } from '@/utils/answer-rich-text';
 
     const props = defineProps<{
       problemId: number;
@@ -32,7 +32,7 @@
       for (const key of keys) {
         const value = source[key]
         if (typeof value === 'string' && value.trim()) {
-          return DOMPurify.sanitize(value)
+          return sanitizeRichHtml(value)
         }
       }
       return ''
@@ -197,11 +197,12 @@
       const next: Problem = {
         ...data,
         name: sanitizeFromKeys(dataRec, ['name', 'nameHtml', 'name_html', 'briefName', 'brief_name']),
+        briefName: typeof data.briefName === 'string' ? sanitizeRichHtml(data.briefName) : data.briefName,
         // 答案原文保留供归一化；禁止在此整段 DOMPurify 后当作 HTML 展示
         answer: rawAnswer,
         summary: typeof dataRec.summary === 'string' ? dataRec.summary : undefined,
         nextStep: typeof dataRec.nextStep === 'string' ? dataRec.nextStep : undefined,
-        analysis: DOMPurify.sanitize(data.analysis ?? ''),
+        analysis: sanitizeRichHtml(data.analysis ?? ''),
         moreAsk: sanitizeFromKeys(dataRec, ['moreAsk', 'more_ask', 'moreAskHtml', 'more_ask_html']),
         mindmap: DOMPurify.sanitize(data.mindmap ?? ''),
         options: Array.isArray(data.options) ? data.options.map(opt => DOMPurify.sanitize(opt)) : data.options,

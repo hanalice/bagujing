@@ -2826,3 +2826,16 @@ Prompt 内容来自数据库，不能只依赖客户端 `AI_MAX_INPUT_CHARS` 防
 | SEC-FE-AXIOS-01 | 安装版本达到 GHSA-35jp 修补线且钉在 1.20.0 | 前置：读 lockfile 与 `frontend/node_modules/axios/package.json` 的 `version` 字符串 `V`。 | 1. `V === '1.20.0'`；<br>2. 按 semver，`V` **不小于** `1.16.0` 且主版本为 `1`（`GHSA-35jp-ww65-95wh` 影响 `<1.16.0`）；<br>3. **FAIL**：`V === '1.13.4'` 或 `V < 1.16.0`。 |
 | SEC-FE-AXIOS-02 | Node HTTP 适配器对 `proxy` 使用自有属性守卫 | 前置：安装树存在 `frontend/node_modules/axios/lib/adapters/http.js`（browser 字段把运行时映射到 `null.js` **不**免除本文件仍须随包装入）。只读该源码。 | 1. 源码在读取请求 `proxy` 配置处须出现自有属性判断（`hasOwnProp` / `Object.hasOwn` / `Object.prototype.hasOwnProperty.call` 之一），**不得**仅用会沿原型链取值的裸 `config.proxy` 作为唯一读取；<br>2. 断言只检查安装包源码形态，**不**构造原型污染载荷、不发起真实代理请求；<br>3. 与 SEC-FE-AXIOS-01 合取：版本钉死 + 修补形态可核对。 |
 | SEC-FE-AXIOS-03 | 边界：不升闭包外包、不改工作流、不改 401/HMAC 契约 | 前置：合取 UT-FE-AXIOS-07/09/10 与 §4.5 / §4.9。只读 lockfile 中 `axios.dependencies` 与 `qa.yml`。 | 1. `axios.dependencies` 不含 `shell-quote`/`undici`/`postcss`/`dompurify`；UT-FE-AXIOS-07 钉死的版本仍成立；<br>2. `qa.yml` 不因本项把 OSV 设为失败条件；<br>3. PASS **不**要求改 HMAC 六头算法或 401 清会话语义；既有 `UT-FE-SIG-*` / `UT-FE-401-*` 仍为回归面。 |
+
+### 4.16 S335 题目解析页非答案 v-html 与答案区白名单对齐（`frontend/src/views/ProblemItem.vue` → `sanitizeRichHtml`）
+
+对应 **S335**（`docs/backlog.md` §S335）。`name` / `analysis` / `moreAsk`（以及标题回退用的 `briefName`）在交给 `v-html` 之前，须使用与 `answer-rich-text.ts` 相同的 `ALLOWED_TAGS` / `ALLOWED_ATTR`。答案三字段与 legacy 仍走 `structuredFieldToSafeHtml` / `legacyAnswerToSafeHtml`，白名单本身不放宽。`it()` 标题须含下表 ID。
+
+**测法**：Vitest 挂载 `ProblemItem`；`getProblemById` stub 返回含脚本或 `javascript:` / `img` / `iframe` 的非答案字段，答案区给合法三字段以免触发生成。可 spy `DOMPurify.sanitize` 的第二参。禁止改 `assistant-markdown.ts` 与后端 `html-sanitizer.js` 作为本表 PASS。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| UT-FE-FIELD-HTML-01 | script 与 javascript: 不进标题/分析/追问 DOM | 前置：`name` 含 `<script>`；`analysis` 含 `href="javascript:"`；`moreAsk` 含 `<script>`；挂载后切到分析、追问。 | 1. 三处可见正文，DOM 中无 `script` 元素；<br>2. `innerHTML` 不含 `javascript:`；<br>3. 脚本未执行。 |
+| UT-FE-FIELD-HTML-02 | img 与 iframe 不保留 | 前置：`name` / `analysis` / `moreAsk` 含 `<img>` 与 `<iframe>`。 | 1. 对应区域无 `img` / `iframe` 元素；<br>2. 白名单内正文仍可见；<br>3. 不把这两类标签加入 `ALLOWED_TAGS`。 |
+| UT-FE-FIELD-HTML-03 | 非答案消毒配置与答案区白名单全等 | 前置：spy `DOMPurify.sanitize`；输入短安全 HTML。只读 `ProblemItem.vue`。 | 1. `name` / `analysis` / `moreAsk` 的 `sanitize` 第二参 `ALLOWED_TAGS` / `ALLOWED_ATTR` 与 `rich-text-allowlist.ts` 无序全等；<br>2. 模板仍保留这三处 `v-html`；<br>3. `analysis` 赋值走 `sanitizeRichHtml`。 |
+| UT-FE-FIELD-HTML-04 | 答案三字段与 legacy 管线行为不变 | 前置：调用 `legacyAnswerToSafeHtml` 与 `structuredFieldToSafeHtml`。 | 1. legacy 仍保留 `<p>`、去掉 `script`/`img`；<br>2. Markdown 字段仍得到 `strong` 或 `b`；<br>3. 模板仍不把整篇 `problem.answer` 绑到 `v-html`。 |
