@@ -140,7 +140,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | F22 | feat | flywheel | auto | done | 60 |  | 将审计提案只写入业务 backlog：调优先级数字或追加 assist（禁 auto；无提案则原文不变） |
 | F23 | feat | flywheel | auto | done | 70 |  | 低频审计排行 CLI/cron 壳：调 F21+F22；支持 dry-run；与 F13/process-decide 并存 |
 | F24 | feat | flywheel | manual | split |  |  | 已拆为 F241 / F242 |
-| F241 | feat | flywheel | auto | todo | 80 | low | 运维/飞轮文档补 F23 路径级 cron/任务计划示例（可选挂载；禁写成日修默认必跑） |
+| F241 | feat | flywheel | auto | done | 80 | low | 运维/飞轮文档补 F23 路径级 cron/任务计划示例（可选挂载；禁写成日修默认必跑） |
 | F242 | feat | flywheel | manual | todo | 90 | high | 本机 crontab/任务计划真挂载 audit-reason-rank-cron（运维壳；禁改代码默认强制跑） |
 | S19 | fix | scan | auto | done | 100 |  | finalize/reject 审计贯通 actionName/pageTitle/userAgent/pagePath；CORS 放行对应页头 |
 | S20 | fix | scan | auto | done | 110 |  | 助教 Markdown 消毒与答案区白名单对齐（ALLOWED_TAGS/ATTR） |
@@ -787,3 +787,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-17 | F141 完成：运维/飞轮文档补 F13 路径级 cron/任务计划示例（可选挂载；禁写成日修默认必跑） |
 | 2026-12-17 | F142 完成：本机 WSL crontab 挂载 process-log-analyze-mount（周日 21:37，日修后独立槽位）；提案落盘就地提交本地 main 随日修 PR 进 origin；调度整体自 Windows 任务计划迁入 WSL cron + @reboot 补跑 |
 | 2026-12-17 | 人/机拆 F24：父项 split；F241 auto+low（飞轮文档补 F23 路径级 cron/任务计划示例，可选挂载）；F242 manual（本机真挂载 audit-reason-rank-cron） |
+| 2026-12-17 | F241 完成：运维/飞轮文档补 F23 路径级 cron/任务计划示例（可选挂载；禁写成日修默认必跑） |

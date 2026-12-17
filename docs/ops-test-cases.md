@@ -542,6 +542,26 @@
 | UT-AUDIT-CLI-14 | 无提案 / 自检未过：两类 md 均不变（含无意义变化） | 前置：临时审计夹具样本 ≥ `MIN_SAMPLES`，但相对上次快照无意义变化（同 top reason 且 delta 低于阈值）使 F21 返回 `[]`；或空审计表；业务与 process backlog 记 hash；分别跑 `--dry-run` 与非 dry-run。 | 1. 两次运行后两份 md hash 均与运行前全等；<br>2. dry-run 输出为空列表语义或明确「无提案」（可判定）；<br>3. 退出码仍为成功约定（与 UT-AUDIT-CLI-01 一致）。 |
 | UT-AUDIT-CLI-15 | residual：不要求 F24 挂载 / 不要求日修默认串联审计排行 | 前置：只读 backlog F23 residual 与本小节断言范围；CLI 夹具已绿。 | 1. PASS **不**要求系统 crontab / 任务计划已挂载 F23；<br>2. PASS **不**要求改 `daily-fix.sh` 或部署文档把「每次日修必跑审计排行」写成仓库代码默认；<br>3. 以「未挂载 crontab / 日修未串联审计排行」判 FAIL 则本行失败——挂载属 **F24**。 |
 | UT-AUDIT-CLI-16 | 与 UT-LOG-CLI / UT-AUDIT-WRITE / UT-PROCESS 分界：不碰 process、不实施满 3 次、不抢 F13 | 前置：临时审计夹具可产出提案；业务 backlog 可写；process-backlog 哨兵；可选放置流水线 NDJSON 含 `qa_failed` 但**不应**被本入口消费；非 dry-run 跑 F23。 | 1. 仅业务 `backlog.md` 可变；process-backlog 哨兵 hash 不变；队列表变更语义属 F22（assist/调优先级），**不**因流水线 `qa_failed` 追加 process 行；<br>2. **不**调用 F13 CLI / F11/F12；**不**要求 NDJSON 满 3 次才写入（门控属 F21 样本/变化，非 decide 计次）；<br>3. 证明 F23 只是业务审计排行壳，与 §2.53 F13、§2.49 decide 入口并存且数据源/落盘目标分离。 |
+### 2.71 飞轮文档：F23 路径级 cron/任务计划可选挂载示例（F241）（`backend/src/tests/automation-harness-audit-rank-doc.test.js` → 只读 `docs/automation-harness.md` §6.2 + `scripts/automation/daily-fix.sh` / `weekly-scan.sh` 非注释正文 + F23 入口存在性；对照 §2.56 `UT-AUDIT-CLI-*`）
+
+对应 **F241**（`docs/backlog.md` §F241；父项 **F24** 已拆）。现状：F23 入口已落地（`scripts/automation/audit-reason-rank-cron.sh` 调 `audit-reason-cli.js`，§2.56）；F141 已为 F13 补过同类可选挂载示例（§6.1）；**尚无** F23 侧的路径级 cron/任务计划文档示例。完成标准：**做**——`docs/automation-harness.md` 补**可选**路径级示例（本机 cron 或 Windows 任务计划低频调用 F23 入口），建议槽位与 F13 分析、`process-decide-cron` 及日修错开，写明与它们并存、互不替代；示例只给仓库相对路径与占位项目根，不含真实主机名、凭据、SMTP。**不做**——在本机执行 `crontab`/`schtasks` 或写 `/etc/cron.*`（属 **F242**）；改 `daily-fix.sh` / `weekly-scan.sh` 选单或默认串联排行；改 F21–F23 行为或 F21 自检阈值；改 `process-decide` 阈值或状态机；把 SMTP/仓库凭据写入文档；代做 **F141**。**residual**——本机是否真挂载见 **F242**（manual）。`it()` 标题须包含下表 ID。
+
+**测法**：`node:test`；只读仓库文件，禁止执行 `crontab` / `schtasks` / 写 `/etc/cron.*`，禁止联网。① 按 ATX 切出 `docs/automation-harness.md` 的 `### 6.2` 至下一同级/上级标题为挂载示例语境；② 断言语境含 F23 壳或 CLI 相对路径字面量、「可选/非强制/非日修默认必跑」类表述、crontab 或任务计划示例行、错开槽位与并存措辞；③ 静态读 `daily-fix.sh` / `weekly-scan.sh` 去注释正文，断言未强制串联 `audit-reason-rank`；④ 全文扫描凭据实值形态（`smtp://user:pass@`、`ghp_`、长 `GITHUB_TOKEN` 赋值等）必须为 0。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| UT-DOC-HARNESS-AUDIT-01 | automation-harness.md 存在且含 F23 挂载示例语境 | 前置：读取仓库根 `docs/automation-harness.md`；定位 §6.2（或含 `audit-reason-rank` 的挂载语境）。 | 1. 文件存在且非空；<br>2. 文档出现 `audit-reason-rank` 子串；<br>3. 语境含 `cron` 或「任务计划」/ `schtasks` 之一。 |
+| UT-DOC-HARNESS-AUDIT-02 | 文档出现壳或 CLI 仓库相对路径字面量 | 前置：同上；对照 `scripts/automation/audit-reason-rank-cron.sh` 与 `scripts/automation/audit-reason-cli.js` 相对路径。 | 1. 文档至少出现其中一个相对路径字面量；<br>2. 出现的字面量对应的仓库文件真实存在；<br>3. 不使用虚构入口路径。 |
+| UT-DOC-HARNESS-AUDIT-03 | 出现「可选」或等价「非日修默认必跑」表述 | 前置：§6.2 语境切片。 | 1. 语境含「可选」/「非强制」/「非日修默认必跑」之一；<br>2. **不得**出现无限定的「每次日修必跑排行」「日修主路径必串联」表述。 |
+| UT-DOC-HARNESS-AUDIT-04 | 路径级示例：cron 与/或 Windows 任务计划调用 F23 入口 | 前置：§6.2 语境切片；检索 crontab 行（`分 时 … audit-reason-rank`）或「任务计划」/ `schtasks` 且含 F23 路径。 | 1. 至少一侧示例存在且含 F23 壳/CLI 相对路径；<br>2. **不得**用 `daily-fix.sh` 冒充排行入口；<br>3. 示例为可直接照抄的路径级写法（非只有散文）。 |
+| UT-DOC-HARNESS-AUDIT-05 | 建议槽位：与 F13 分析、process-decide-cron 及日修错开 | 前置：§6.2 语境切片。 | 1. 语境含「错开」或「独立」+「低频」/「槽位」/「日修」组合；<br>2. **不得**把「与日修无条件同步阻塞」写成唯一挂法。 |
+| UT-DOC-HARNESS-AUDIT-06 | 与 process-decide-cron、F13 分析并存、互不替代 | 前置：§6.2 语境切片与全文。 | 1. 文档出现 `process-decide-cron`；语境同时点名 F13 分析（含 `process-log-analyze` 字面量）；<br>2. 语境含「并存」且含「互不替代」（或等价）；<br>3. **不得**暗示装了排行作业可删掉/停跑 `process-decide-cron` 或 F13。 |
+| UT-DOC-HARNESS-AUDIT-07 | 示例只用占位项目根与相对路径，无真实主机名必填 | 前置：§6.2 语境切片；扫描绝对路径与内网 FQDN 形态。 | 1. 调用目标含仓库相对路径 `scripts/automation/audit-reason-rank…`；<br>2. 出现的绝对路径仅为 `/path/to/…`、`<项目根>`、`%PROJECT_ROOT%`、`$PROJECT_ROOT` 之一类占位；<br>3. 不得出现 `*.corp` / `*.internal` / `*.lan` 形态的内网主机名必填。 |
+| UT-DOC-HARNESS-AUDIT-08 | 文档不含 SMTP/仓库凭据实值 | 前置：`docs/automation-harness.md` 全文。 | 1. 无 `smtp://user:password@` 形态；<br>2. 无 `SMTP_PASS(WORD)=实值` 赋值；<br>3. 无 `ghp_` PAT 实值、无 `GITHUB_TOKEN=` 长密文赋值。 |
+| UT-DOC-HARNESS-AUDIT-09 | daily-fix.sh / weekly-scan.sh 不因本项被改成强制串联排行 | 前置：读取两脚本，剥离整行 `#` 注释后的可执行正文。 | 1. `daily-fix.sh` 非注释正文不含 `audit-reason-rank` / `audit-reason-cli` 调用；<br>2. `weekly-scan.sh` 非注释正文同样不含；<br>3. 证明「可选挂载」未渗入日修/周扫默认主路径。 |
+| UT-DOC-HARNESS-AUDIT-10 | 不做：本表不要求本机已挂载 crontab/任务计划（属 F242） | 前置：只读 backlog F241 **不做** 与本小节断言范围。 | 1. PASS **不**以 `crontab -l` / `schtasks /Query` 检出为条件；<br>2. 不得引入「必须已挂载」环境开关作为本表门槛；<br>3. 与 **不做**「在本机执行 crontab/schtasks 或写 /etc/cron.*」字面一致。 |
+| UT-DOC-HARNESS-AUDIT-11 | 不做：不改 F21–F23 行为 / 不改 process-decide 阈值 / 不动 F141 §6.1 | 前置：只读 F23 入口存在性；`scripts/automation/process-decide.js` 源码；切出 §6.1 语境。 | 1. F23 壳或 CLI 文件存在（只读确认，本项不改其行为）；<br>2. `process-decide.js` 仍含既有 `threshold` / `limit` 逻辑（本表不改）；<br>3. §6.1 仍含 `process-log-analyze-cron.sh` 与 F142 挂载说明（F141 既有内容未被本项改写）。 |
+| UT-DOC-HARNESS-AUDIT-12 | residual：真挂载属 F242；与 §2.56 UT-AUDIT-CLI 分界 | 前置：§6.2 语境切片。 | 1. 语境标明真挂载属 **F242**（或等价 residual）；<br>2. 本表 PASS **不**要求 CLI `--dry-run` 行为（属 §2.56 `UT-AUDIT-CLI-*`）；<br>3. 以「未真挂载 / CLI 行为未复测」判 FAIL 则本行失败。 |
 
 
 ### 2.60 PR Test plan 必须已执行（`tests/ops/pr-test-plan.test.js` → `scripts/check-pr-test-plan.js`；`qa.yml` 在 pull_request 上调用）

@@ -47,15 +47,17 @@ function nonCommentShellBody(src) {
 }
 
 /**
- * 切出含 F13 路径字面量的挂载示例语境（优先 §6.1，否则路径前后窗口）。
+ * 切出含 F13 路径字面量的挂载示例语境（仅 §6.1；否则路径前后窗口）。
+ * 终止于下一同级/上级标题：F241 的 §6.2（F23 挂载示例）与本节并存，
+ * 不得把 §6.2 的 audit-reason-rank 字面量计入本节断言（UT-DOC-HARNESS-11）。
  * @param {string} md
  */
 function extractMountContext(md) {
   const secIdx = md.indexOf('### 6.1');
   if (secIdx >= 0) {
     const after = md.slice(secIdx);
-    const next = after.search(/\n##\s+/);
-    return next >= 0 ? after.slice(0, next) : after;
+    const next = after.slice(1).search(/\n#{2,3}\s+/);
+    return next >= 0 ? after.slice(0, next + 1) : after;
   }
   const pathIdx = Math.max(md.indexOf(SHELL_REL), md.indexOf(CLI_REL));
   if (pathIdx < 0) return '';
