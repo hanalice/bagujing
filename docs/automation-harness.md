@@ -23,6 +23,7 @@
 | 合 PR / 清分支 | `merge-remote-prs.sh`、`prune-merged-branches.sh`、`close-queue-from-merged-prs.sh` | 日修前消化已绿 PR；按已合 PR（含旁支）销账 todo/waiting_ack，避免重复领取 |
 | 拆条 | `split-item.sh` | `assist`/`manual` 不能直接进日修时：拆 1 + 评 A/B，**双评 2/2** 才写成 `auto` |
 | 流程飞轮 | `process-decide-cron.sh` → `process-decide.js` | 读 `logs/automation-runs.ndjson`，重复失败才改 `process-backlog.md` |
+| 流水线日志分析（可选） | `process-log-analyze-cron.sh` → `process-log-analyze.js` | 读 NDJSON + 近日 cron 日志 → 只写 `process-backlog` 的 assist/待决；**非日修默认必跑**，见 §6.1 |
 | 人工触达 | `lib/notify-email.sh` | 空队列、脏工作区、fetch/鉴权失败、拆条否决、门禁/审核反复失败等发邮件，避免静默 |
 
 日修 cron 的顺序（摘要）：
@@ -230,7 +231,7 @@ flowchart TD
 | 4 | 合 PR / 清分支 | 已有 | 有 PR 就永远不新开；队列表冲突若手改会把 done 写回 todo | 多于一条日修 PR 不自动挑；仅 backlog 冲突按完成记录收回；其它冲突仍邮件 + 人 |
 | 5 | 失败记 NDJSON + 流程队列 | 已有 | 流水线重复挂掉无人修 | 流程项仍须拆/人冻成 auto |
 | 6 | 邮件防静默 | 已有 | 人几天不看才发现停摆 | 配好 SMTP；区分「要人」与「已自愈」 |
-| 7 | **流水线日志分析 → 自动出题** | 已登记 **F1**（`assist`） | 只有计数阈值，没有「读日志摘要 → 冻契约」 | 拆条 2/2 后落地：读 `automation-runs.ndjson` + cron 日志，只写 `process-backlog` 的 assist/待决 |
+| 7 | **流水线日志分析 → 自动出题** | **F11–F13 已落地**；本机可选挂载示例见 §6.1（**F141**）；真挂载属 **F142** | 未挂载时仍可手工跑壳；不挂不影响日修 / `process-decide-cron` | 可选低频挂载；**禁止**改成日修默认必跑 |
 | 8 | **业务审计 / 指标 → 调优先级或出题** | 已登记 **F2**（`assist`，S18 residual） | 线上 reason 飙升但 backlog 顺序不变 | 拆条 2/2 后落地：读 `ai_audit_logs`，只建议改优先级或开 assist；禁止盲改数字 |
 | 9 | 脏工作区自愈 | 部分已有 | 无关改动仍拒跑（不自动 stash） | 收回提交失败已还原 `docs/backlog.md` 并发 `backlog_reconcile_failed`；其它脏路径只在日志写 `❌ 脏路径`，不自动 stash |
 | 10 | 鉴权 / fetch 自愈 | 缺口 | agent 或 gh 过期则整周停 | 邮件已有；文档写清续期步骤；不在仓库存长活 token |
@@ -247,17 +248,38 @@ flowchart TD
 
 | 来源 | 位置 | 谁读 | 现状 |
 | --- | --- | --- | --- |
-| 日修/周扫/拆条结局 | `logs/automation-runs.ndjson` | `process-decide` | 已有计数飞轮 |
-| cron 全文 | `logs/daily-fix-cron-*.log` 等 | 人 / 未来分析环 | 已有落盘，无自动摘要出题 |
+| 日修/周扫/拆条结局 | `logs/automation-runs.ndjson` | `process-decide` / F13 分析 | 计数飞轮已有；F13 可另做聚类提案 |
+| cron 全文 | `logs/daily-fix-cron-*.log` 等 | 人 / F13 分析壳 | 已有落盘；可选挂载见 §6.1 |
 | QA 报告 | `docs/qa_report.md`（gitignore） | 人 / CI Artifact | 门禁用，不进队列 |
-| 业务 AI 审计 | `ai_audit_logs` / NDJSON 审计文件 | 人 / 未来 reason 排行 | S18 已补字段；**按 reason 改 backlog 优先级**未做 |
+| 业务 AI 审计 | `ai_audit_logs` / NDJSON 审计文件 | 人 / 未来 reason 排行 | S18 已补字段；**按 reason 改 backlog 优先级**见 F2 子项 |
 | 业务 metrics | `GET /api/metrics`（可选令牌） | 运维 | 不自动写 backlog |
 
-目标形态（未实现，仅设计）：
+### 6.1 流水线日志分析：可选路径级挂载（F13 / F141）
 
-1. **流水线分析作业**（低频，如每日日修后）：聚类 `reason`、附最近日志摘录 → 只写 `process-backlog` 的 `assist` 或待决。  
-2. **业务分析作业**（须审计窗口，如每日/每周）：按 `reason` 排行 → 输出「是否建议调整某业务项优先级」的提案（仍禁止盲改数字）。  
-3. 两份分析都走与拆条相同的纪律：**不能直接变 auto**。
+F13 入口已在仓库：`scripts/automation/process-log-analyze-cron.sh`（内部调用 `scripts/automation/process-log-analyze.js`）。本节只给**可选挂载**示例，**非日修默认必跑**、**非强制**——不要改 `daily-fix.sh` / `weekly-scan.sh` 把分析串进每次日修主路径。本机是否真写入 crontab / 任务计划属 **F142**（manual）；未挂载时仍可手工执行该壳。
+
+与 `process-decide-cron`（`scripts/automation/process-decide-cron.sh`）**并存、互不替代**：decide 按「满 3 次」计次改流程队列；分析作业聚类日志后只写 `process-backlog` 的 assist/待决。装了分析作业**不能**删掉或停跑 `process-decide-cron`。
+
+建议调度槽位：日修之后，或与日修 / `process-decide-cron` **独立错开**的低频槽位（例如错开约半小时）。勿把 SMTP、仓库 token/PAT 等凭据写入本文或定时任务命令行；邮件通知另条。部署侧环境变量见 [`deployment-and-operations.md`](deployment-and-operations.md)，与本节挂载示例无关。
+
+**crontab 示例**（占位项目根；按本机时区改字段）：
+
+```cron
+# 可选：日修之后或独立错开；与 process-decide-cron 并存、互不替代
+30 3 * * * cd /path/to/bagujing && bash scripts/automation/process-log-analyze-cron.sh
+```
+
+**Windows 任务计划示例**（「起始于」设为占位 `%PROJECT_ROOT%`，操作运行 bash/WSL）：
+
+```text
+# 可选挂载；非强制。schtasks 仅示意，真注册属 F142
+schtasks /Create /TN "DevAsk-process-log-analyze" /SC DAILY /ST 03:30 /TR "bash -lc 'cd /path/to/bagujing && bash scripts/automation/process-log-analyze-cron.sh'" /F
+```
+
+仍未闭环的设计（勿与上节混淆）：
+
+1. **业务分析作业**（须审计窗口，如每日/每周）：按 `reason` 排行 → 是否建议调整业务 backlog 优先级（F2 / F23–F24；禁止盲改数字）。  
+2. 分析提案仍走与拆条相同的纪律：**不能直接变 auto**。
 
 ---
 
@@ -270,7 +292,8 @@ flowchart TD
 | 日修 | `scripts/automation/daily-fix.sh` |
 | 拆条 | `scripts/automation/split-item.sh` |
 | 周扫 | `scripts/automation/weekly-scan.sh` |
-| 流程决策 | `scripts/automation/process-decide.js` |
+| 流程决策 | `scripts/automation/process-decide.js` / `process-decide-cron.sh` |
+| 流水线日志分析（可选） | `scripts/automation/process-log-analyze-cron.sh` / `process-log-analyze.js`（§6.1） |
 | 邮件 | `scripts/automation/lib/notify-email.sh` |
 | 裁决单测 | `backend/src/tests/split-review.test.js`（`UT-SPLIT-*`） |
 | 流程单测 | `backend/src/tests/process-decide.test.js`（`UT-PROCESS-*`） |
@@ -293,3 +316,4 @@ flowchart TD
 | 2026-12-01 | PR 正文的 Test plan 由 `qa.yml` 检查：空勾失败。日修、周扫、拆条、月报只在检查跑完后写 `- [x]` |
 | 2026-12-07 | 接入 `close-queue-from-merged-prs.sh`：旁支/手合 Draft 合入后按 PR 销账，避免如 V1/#120 漏写完成记录导致重复日修 |
 | 2026-12-11 | 开 PR 前也跑 Test plan 检查：`git-sandbox.sh` 与月报工作流在 `gh pr create` 之前调用 `check-pr-test-plan.js` |
+| 2026-12-17 | §6.1：补 F13 路径级 cron / 任务计划**可选**挂载示例（F141）；与 `process-decide-cron` 并存、互不替代；非日修默认必跑 |

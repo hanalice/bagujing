@@ -133,7 +133,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | F12 | feat | flywheel | auto | done | 60 |  | 将分析提案只写入 process-backlog 的 assist/待决（禁 auto；不抢 process-decide 降优先级） |
 | F13 | feat | flywheel | auto | done | 70 |  | 低频分析 CLI/cron 壳：调 F11+F12；支持 dry-run；与 process-decide 并存 |
 | F14 | feat | flywheel | manual | split |  |  | 已拆为 F141 / F142 |
-| F141 | feat | flywheel | auto | todo | 80 | low | 运维/飞轮文档补 F13 路径级 cron/任务计划示例（可选挂载；禁写成日修默认必跑） |
+| F141 | feat | flywheel | auto | done | 80 | low | 运维/飞轮文档补 F13 路径级 cron/任务计划示例（可选挂载；禁写成日修默认必跑） |
 | F142 | feat | flywheel | manual | todo | 90 | high | 本机 crontab/任务计划真挂载 process-log-analyze-cron（运维壳；禁改代码默认强制跑） |
 | F2 | feat | flywheel | assist | split |  |  | 已拆为 F21 / F22 / F23 / F24 |
 | F21 | feat | flywheel | auto | done | 50 |  | 业务审计 reason 排行：读 ai_audit_logs（+可选 NDJSON）→带门控的提案对象（不写盘；禁 auto） |
@@ -772,3 +772,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-17 | S335 完成：题目解析页非答案 v-html 字段消毒与答案区 ALLOWED_TAGS/ATTR 对齐（PR #154 已合入） |
 | 2026-12-17 | S334 完成：S31 落盘：无效 client token 达阈后按 IP 冷却；计数仍按 clientId（对齐 S15）（PR #153 已合入） |
 | 2026-12-17 | 人/机拆 F14：父项 split；F141 auto+low（飞轮文档路径级 cron/任务计划示例，可选挂载）；F142 manual（本机真挂载 process-log-analyze-cron） |
+| 2026-12-17 | F141 完成：运维/飞轮文档补 F13 路径级 cron/任务计划示例（可选挂载；禁写成日修默认必跑） |
