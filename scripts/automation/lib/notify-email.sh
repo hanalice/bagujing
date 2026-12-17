@@ -53,7 +53,7 @@ automation_notify_reason_zh() {
     qa_failed) printf '%s' '质量门禁失败且返修未过' ;;
     review_rejected) printf '%s' '审核未通过且返修用尽' ;;
     waiting_ack) printf '%s' 'high 旁路已开 Draft，请人手合或关掉并改队列' ;;
-    agent_auth) printf '%s' 'cursor-agent / gh 登录态失效' ;;
+    agent_auth) printf '%s' '编码 agent / gh 登录态失效' ;;
     agent_unavailable) printf '%s' '编码 agent 后端不可用（Error: [unavailable]），非任务本身失败' ;;
     contract_missing) printf '%s' '条目缺少契约冻结三行' ;;
     scan_rejected) printf '%s' '周扫描结果被脚本拒绝' ;;
@@ -102,11 +102,11 @@ automation_notify_action_for_reason() {
       printf '%s\n' "- 看 ${log_hint} 里的质量门禁输出。次日 cron 会在干净树上重试收回。"
       ;;
     fetch_failed|agent_auth)
-      printf '%s\n' "- 检查网络、gh / cursor-agent 登录与 PATH。"
+      printf '%s\n' "- 检查网络、gh 与编码 agent（kimi / cursor-agent / claude）登录与 PATH。"
       ;;
     agent_unavailable)
-      printf '%s\n' "- 这不是 QA/契约失败：cursor-agent 连不上后端（常见 gRPC UNAVAILABLE）。"
-      printf '%s\n' "- 短测：echo 回复 ok | cursor-agent -p --force --trust；恢复后重跑同一任务。"
+      printf '%s\n' "- 这不是 QA/契约失败：编码 agent 连不上后端（Cursor 常见 gRPC UNAVAILABLE；kimi 为额度或网络）。"
+      printf '%s\n' "- 短测：用当日 ENGINE 做一次最小调用（如 kimi -p '回复 ok'）；恢复后重跑同一任务。"
       printf '%s\n' "- 日志：${log_hint}"
       ;;
     pr_conflict|pr_unmerged)

@@ -158,7 +158,7 @@ describe('运维工具回归（docs/ops-test-cases.md）', () => {
       ndjsonText: JSON.stringify({ reason: 'agent_unavailable', message: 'Error: [unavailable]' }),
     });
     assert.equal(proposals.length, 1);
-    assert.match(proposals[0].recommendation, /等待 Cursor agent 后端恢复/);
+    assert.match(proposals[0].recommendation, /等待编码 agent 后端恢复/);
   });
 
   it('OPS-05: fix(workflow): 失败通知对齐真实任务号与钩子原因', () => {
