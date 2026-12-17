@@ -72,7 +72,12 @@ function resolveFailedTaskId(opts) {
   assert.equal(init.status, 0, init.stderr);
   fs.writeFileSync(path.join(dir, 'README'), 'x\n', 'utf8');
   spawnSync('git', ['add', 'README'], { cwd: dir });
-  const commit = spawnSync('git', ['-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'init'], { cwd: dir, encoding: 'utf8' });
+  const commit = spawnSync('git', [
+    '-c', 'commit.gpgsign=false',
+    '-c', 'user.name=ops-test',
+    '-c', 'user.email=ops-test@example.com',
+    'commit', '-q', '-m', 'init',
+  ], { cwd: dir, encoding: 'utf8' });
   assert.equal(commit.status, 0, commit.stderr);
   if (opts.branch !== 'main') {
     const checkout = spawnSync('git', ['checkout', '-q', '-b', opts.branch], { cwd: dir, encoding: 'utf8' });
