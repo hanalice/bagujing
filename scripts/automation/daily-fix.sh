@@ -9,7 +9,7 @@
 #   ./scripts/automation/daily-fix.sh --dry-run       # 只打印规格阶段 + 编码阶段将要下发的 prompt
 #   ./scripts/automation/daily-fix.sh --yes --push    # 无人值守：提交、推送并用 gh 开 PR
 # 环境变量:
-#   ENGINE=cursor-agent|claude  指定编码 agent，默认优先 cursor-agent
+#   ENGINE=kimi|cursor-agent|claude  指定编码 agent，默认优先 kimi
 #   REVIEW_MODEL                审核 agent 的模型；不设则与编码 agent 同引擎但新开会话
 #   MAX_REVIEW_REPAIR           审核失败后允许编码 agent 返修的次数，默认 1
 #   GH_TOKEN / gh auth login    --push 时自动 gh pr create，需已登录
@@ -90,7 +90,7 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY_RUN=1; shift ;;
     --push) DO_PUSH=1; shift ;;
     --skip-review) SKIP_REVIEW=1; shift ;;
-    --engine) ENGINE="${2:?--engine 需要 cursor-agent|claude}"; shift 2 ;;
+    --engine) ENGINE="${2:?--engine 需要 kimi|cursor-agent|claude}"; shift 2 ;;
     --queue) QUEUE="${2:?--queue 需要 product|process}"; shift 2 ;;
     -h|--help) RUN_RECORD=0; sed -n '2,16p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "未知参数: $1" >&2; exit 2 ;;

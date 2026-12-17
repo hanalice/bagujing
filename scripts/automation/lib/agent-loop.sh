@@ -16,15 +16,17 @@ agent_prepare_cli_path() {
   fi
 }
 
-# 将 ENGINE=auto 解析为 cursor-agent 或 claude，并确认在 PATH 中。
+# 将 ENGINE=auto 解析为 kimi、cursor-agent 或 claude，并确认在 PATH 中。
 agent_resolve_engine() {
   if [ "${ENGINE:-auto}" = "auto" ]; then
-    if command -v cursor-agent >/dev/null 2>&1; then
+    if command -v kimi >/dev/null 2>&1; then
+      ENGINE="kimi"
+    elif command -v cursor-agent >/dev/null 2>&1; then
       ENGINE="cursor-agent"
     elif command -v claude >/dev/null 2>&1; then
       ENGINE="claude"
     else
-      die "未找到可用的编码 agent（cursor-agent / claude），cron 场景需确认 PATH"
+      die "未找到可用的编码 agent（kimi / cursor-agent / claude），cron 场景需确认 PATH"
     fi
   fi
   command -v "$ENGINE" >/dev/null 2>&1 || die "指定的引擎 $ENGINE 不在 PATH 中"
@@ -33,6 +35,10 @@ agent_resolve_engine() {
 # 编码 agent：可改文件、可跑测试。从 stdin 读 prompt。
 invoke_engine() {
   case "$ENGINE" in
+    kimi)
+      # -p 从参数读 prompt 而非 stdin；headless 模式无交互即自动批准（等价 cursor 的 --force）
+      kimi -p "$(cat)" --output-format text ${AGENT_MODEL:+-m "$AGENT_MODEL"}
+      ;;
     cursor-agent)
       cursor-agent -p --force --trust --output-format text ${AGENT_MODEL:+--model "$AGENT_MODEL"}
       ;;
@@ -47,6 +53,10 @@ invoke_engine() {
 # 审核 agent：只读，禁止改代码。从 stdin 读 prompt。
 invoke_review_engine() {
   case "$ENGINE" in
+    kimi)
+      # 新会话天然没有编码上下文；只读由 prompt 契约约束（同 cursor 的 --mode ask 隔离意图）
+      kimi -p "$(cat)" --output-format text ${REVIEW_MODEL:+-m "$REVIEW_MODEL"}
+      ;;
     cursor-agent)
       # 新会话 + ask 模式：没有编码上下文，也不能把未完成的实现「改完再自称通过」
       cursor-agent -p --trust --mode ask --output-format text ${REVIEW_MODEL:+--model "$REVIEW_MODEL"}
@@ -64,11 +74,12 @@ agent_check_auth() {
   local probe
   probe="$(echo "回复 ok" | invoke_engine 2>&1 || true)"
   case "$probe" in
-    *"Authentication required"*|*"OAuth"*|*"authenticate"*|*"401"*|*"Invalid API key"*)
-      if [ "$ENGINE" = "cursor-agent" ]; then
-        die "cursor-agent 未登录，请先执行 cursor-agent login（cron 场景改用 CURSOR_API_KEY）"
-      fi
-      die "claude 登录态失效，请先执行 claude login（cron 场景改用 ANTHROPIC_API_KEY）"
+    *"Authentication required"*|*"OAuth"*|*"authenticate"*|*"401"*|*"Invalid API key"*|*"Unauthorized"*)
+      case "$ENGINE" in
+        kimi) die "kimi 登录态失效或额度耗尽，请交互执行一次 kimi 完成登录/续期" ;;
+        cursor-agent) die "cursor-agent 未登录，请先执行 cursor-agent login（cron 场景改用 CURSOR_API_KEY）" ;;
+        *) die "claude 登录态失效，请先执行 claude login（cron 场景改用 ANTHROPIC_API_KEY）" ;;
+      esac
       ;;
   esac
 }

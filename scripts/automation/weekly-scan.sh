@@ -63,7 +63,7 @@ while [ $# -gt 0 ]; do
     --yes|-y) ASSUME_YES=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --push) DO_PUSH=1; shift ;;
-    --engine) ENGINE="${2:?--engine 需要 cursor-agent|claude}"; shift 2 ;;
+    --engine) ENGINE="${2:?--engine 需要 kimi|cursor-agent|claude}"; shift 2 ;;
     -h|--help) RUN_RECORD=0; sed -n '2,10p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "未知参数: $1" >&2; exit 2 ;;
   esac
