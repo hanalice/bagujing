@@ -1,5 +1,5 @@
 /**
- * 答案区与助教 Markdown 共用的 DOMPurify 白名单。
+ * 答案区、助教 Markdown、题目解析页非答案 v-html 共用的 DOMPurify 白名单。
  * 与服务端 html-sanitizer 排版标签面对齐；不含 img/iframe/script。
  */
 
