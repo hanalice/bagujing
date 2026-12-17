@@ -132,7 +132,9 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | F11 | feat | flywheel | auto | done | 50 |  | 流水线日志解析：NDJSON+近日 cron 摘要→reason 聚类提案对象（不写盘；禁 auto） |
 | F12 | feat | flywheel | auto | done | 60 |  | 将分析提案只写入 process-backlog 的 assist/待决（禁 auto；不抢 process-decide 降优先级） |
 | F13 | feat | flywheel | auto | done | 70 |  | 低频分析 CLI/cron 壳：调 F11+F12；支持 dry-run；与 process-decide 并存 |
-| F14 | feat | flywheel | manual | todo | 80 | high | 本机任务计划/cron 挂载 F13（运维壳；禁止改代码默认强制跑） |
+| F14 | feat | flywheel | manual | split |  |  | 已拆为 F141 / F142 |
+| F141 | feat | flywheel | auto | done | 80 | low | 运维/飞轮文档补 F13 路径级 cron/任务计划示例（可选挂载；禁写成日修默认必跑） |
+| F142 | feat | flywheel | manual | todo | 90 | high | 本机 crontab/任务计划真挂载 process-log-analyze-cron（运维壳；禁改代码默认强制跑） |
 | F2 | feat | flywheel | assist | split |  |  | 已拆为 F21 / F22 / F23 / F24 |
 | F21 | feat | flywheel | auto | done | 50 |  | 业务审计 reason 排行：读 ai_audit_logs（+可选 NDJSON）→带门控的提案对象（不写盘；禁 auto） |
 | F22 | feat | flywheel | auto | done | 60 |  | 将审计提案只写入业务 backlog：调优先级数字或追加 assist（禁 auto；无提案则原文不变） |
@@ -397,13 +399,23 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 
 - **做**：提供可执行入口（CLI，及可选 `process-log-analyze-cron.sh` 风格壳）：默认读 `logs/automation-runs.ndjson` 与近日 `logs/*cron*.log`，串联 F11+F12；支持 `--dry-run`（只打印提案、不改 md）。可对独立 kind 调用 `automation_record`，不得冒充 `daily-fix` / `weekly-scan` 计次。单测：`--dry-run` 后 process-backlog 原文不变；非 dry-run 可对临时目录断言只碰 process-backlog（不碰业务 backlog）。
 - **不做**：改 `daily-fix.sh` 选单逻辑或强制插入日修主路径；在脚本内注册系统 crontab / Windows 任务；读业务审计；发邮件正文（通知另条）。
-- **residual**：本机任务计划挂载见 F14（manual）。
+- **residual**：本机挂载见 F141（文档示例）/ F142（manual 真挂载）；父项 F14。
 
 ### F14
 
-- **做**：在已跑日修的本机用任务计划或 cron 低频挂载 F13 入口（建议日修之后或独立槽位），与 `process-decide-cron` 并存。可在部署/运维文档补一句路径级示例，不把「每次日修必跑分析」写进仓库代码默认。
-- **不做**：改代码默认值迫使分析作业必跑；把 SMTP 或仓库凭据写入本项；自动 `git stash` 脏工作区；改 `process-decide` 阈值。
-- **residual**：邮件正文是否附分析摘要另条。真要改日修主路径串联须另开条目并冻契约。
+已由人/机拆为 F141 / F142。周扫描不得把本父项改回 `todo`，不得把 F142 改成 `auto`，不得把未写「做 / 不做 / residual」的子项标成 `auto`。总约束仍有效：不把「每次日修必跑分析」写进仓库代码默认；与 `process-decide-cron` 并存；不改 `process-decide` 阈值；不把 SMTP/仓库凭据写入本项文档或脚本；自动 `git stash` 脏工作区不在范围。
+
+### F141
+
+- **做**：在 `docs/automation-harness.md`（必要时一句交叉引用部署/运维文档）补**可选**路径级示例：如何用本机 cron 或 Windows 任务计划低频调用已有 `scripts/automation/process-log-analyze-cron.sh`（或等价 F13 CLI），建议槽位在日修之后或独立错开，并写明与 `process-decide-cron` 并存、互不替代。示例只给仓库相对路径与占位项目根，**不**含真实主机名、凭据、SMTP。只读单测锁：文档出现该壳（或 CLI）路径字面量；出现「可选」或等价「非日修默认必跑」表述；`daily-fix.sh` 源码 hash/正文不因本项被改成强制串联分析。可同步 `docs/test_cases.md` 只读用例 ID。
+- **不做**：在本机执行 `crontab`/`schtasks` 或写 `/etc/cron.*`（属 **F142**）；改 `daily-fix.sh` / `weekly-scan.sh` 选单或默认串联分析；改 `process-log-analyze.js` / F11–F13 行为；改 `process-decide` 阈值或状态机；把 SMTP/仓库凭据写入文档；抢做 **F24**（F23 挂载）。
+- **residual**：本机是否真挂载见 **F142**（manual）。邮件是否附分析摘要另条。真要改日修主路径串联须另开条目并冻契约。
+
+### F142
+
+- **做**：在已跑日修的本机用 crontab 或 Windows 任务计划低频注册 F13 入口（`process-log-analyze-cron.sh` 或等价 CLI），建议日修之后或独立槽位，与 `process-decide-cron` 并存。代码与仓库默认保持「不强制跑分析」。
+- **不做**：改仓库代码默认值或把分析强制写入 `daily-fix.sh`；把 SMTP 或仓库凭据写入本项；自动 `git stash` 脏工作区；改 `process-decide` 阈值；代做 **F141** 文档示例；代做 **F24**。
+- **residual**：邮件正文是否附分析摘要另条。真要改日修主路径串联须另开条目并冻契约。未做 **F141** 时仍可凭 F13 壳路径手工挂载。
 
 ### F2
 
@@ -759,3 +771,5 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-16 | S335 旁路待手合：题目解析页非答案 v-html 字段消毒与答案区 ALLOWED_TAGS/ATTR 对齐（risk=high Draft） |
 | 2026-12-17 | S335 完成：题目解析页非答案 v-html 字段消毒与答案区 ALLOWED_TAGS/ATTR 对齐（PR #154 已合入） |
 | 2026-12-17 | S334 完成：S31 落盘：无效 client token 达阈后按 IP 冷却；计数仍按 clientId（对齐 S15）（PR #153 已合入） |
+| 2026-12-17 | 人/机拆 F14：父项 split；F141 auto+low（飞轮文档路径级 cron/任务计划示例，可选挂载）；F142 manual（本机真挂载 process-log-analyze-cron） |
+| 2026-12-17 | F141 完成：运维/飞轮文档补 F13 路径级 cron/任务计划示例（可选挂载；禁写成日修默认必跑） |
