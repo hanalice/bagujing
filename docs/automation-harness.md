@@ -231,7 +231,7 @@ flowchart TD
 | 4 | 合 PR / 清分支 | 已有 | 有 PR 就永远不新开；队列表冲突若手改会把 done 写回 todo | 多于一条日修 PR 不自动挑；仅 backlog 冲突按完成记录收回；其它冲突仍邮件 + 人 |
 | 5 | 失败记 NDJSON + 流程队列 | 已有 | 流水线重复挂掉无人修 | 流程项仍须拆/人冻成 auto |
 | 6 | 邮件防静默 | 已有 | 人几天不看才发现停摆 | 配好 SMTP；区分「要人」与「已自愈」 |
-| 7 | **流水线日志分析 → 自动出题** | **F11–F13 已落地**；本机可选挂载示例见 §6.1（**F141**）；真挂载属 **F142** | 未挂载时仍可手工跑壳；不挂不影响日修 / `process-decide-cron` | 可选低频挂载；**禁止**改成日修默认必跑 |
+| 7 | **流水线日志分析 → 自动出题** | **F11–F13 已落地**；本机可选挂载示例见 §6.1（**F141**）；真挂载已落 **F142**（WSL crontab 周日 21:37 → `process-log-analyze-mount.sh`） | 挂载后提案就地提交本地 main、随日修 PR 进 origin；不挂不影响日修 / `process-decide-cron` | 可选低频挂载；**禁止**改成日修默认必跑 |
 | 8 | **业务审计 / 指标 → 调优先级或出题** | 已登记 **F2**（`assist`，S18 residual） | 线上 reason 飙升但 backlog 顺序不变 | 拆条 2/2 后落地：读 `ai_audit_logs`，只建议改优先级或开 assist；禁止盲改数字 |
 | 9 | 脏工作区自愈 | 部分已有 | 无关改动仍拒跑（不自动 stash） | 收回提交失败已还原 `docs/backlog.md` 并发 `backlog_reconcile_failed`；其它脏路径只在日志写 `❌ 脏路径`，不自动 stash |
 | 10 | 鉴权 / fetch 自愈 | 缺口 | agent 或 gh 过期则整周停 | 邮件已有；文档写清续期步骤；不在仓库存长活 token |
@@ -256,7 +256,7 @@ flowchart TD
 
 ### 6.1 流水线日志分析：可选路径级挂载（F13 / F141）
 
-F13 入口已在仓库：`scripts/automation/process-log-analyze-cron.sh`（内部调用 `scripts/automation/process-log-analyze.js`）。本节只给**可选挂载**示例，**非日修默认必跑**、**非强制**——不要改 `daily-fix.sh` / `weekly-scan.sh` 把分析串进每次日修主路径。本机是否真写入 crontab / 任务计划属 **F142**（manual）；未挂载时仍可手工执行该壳。
+F13 入口已在仓库：`scripts/automation/process-log-analyze-cron.sh`（内部调用 `scripts/automation/process-log-analyze.js`）。本节只给**可选挂载**示例，**非日修默认必跑**、**非强制**——不要改 `daily-fix.sh` / `weekly-scan.sh` 把分析串进每次日修主路径。本机真挂载已落 **F142**：WSL crontab 周日 21:37 调 `scripts/automation/process-log-analyze-mount.sh`（壳 + 提案就地提交）；其他机器未挂载时仍可手工执行该壳。
 
 与 `process-decide-cron`（`scripts/automation/process-decide-cron.sh`）**并存、互不替代**：decide 按「满 3 次」计次改流程队列；分析作业聚类日志后只写 `process-backlog` 的 assist/待决。装了分析作业**不能**删掉或停跑 `process-decide-cron`。
 
