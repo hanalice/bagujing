@@ -7,10 +7,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { decide } from '../../../scripts/automation/process-decide.js';
+import { decide } from '../../scripts/automation/process-decide.js';
 
 const TEMPLATE = fs.readFileSync(
-  path.resolve(import.meta.dirname, '../../../docs/process-backlog.md'),
+  path.resolve(import.meta.dirname, '../../docs/process-backlog.md'),
   'utf8',
 );
 
@@ -82,7 +82,7 @@ describe('process-decide', () => {
   it('UT-PROCESS-04: 记录脚本写出一行且原因可归类', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'run-record-'));
     const file = path.join(root, 'automation-runs.ndjson');
-    const lib = path.resolve(import.meta.dirname, '../../../scripts/automation/lib/run-record.sh');
+    const lib = path.resolve(import.meta.dirname, '../../scripts/automation/lib/run-record.sh');
     // 必须禁用发信：automation_record 会对 qa_failed 调本机 SMTP；否则日修 pre-commit 会误发「S14/qa_failed」真邮件。
     const result = spawnSync('bash', ['-c', `
       set -euo pipefail
@@ -124,7 +124,7 @@ describe('process-decide', () => {
     assert.match(decided.backlog, /\| P1 \| fix \| backlog_reconcile_failed \| assist \| todo \| \d+ \| high \|/);
     assert.match(decided.backlog, /必须还原暂存并发信/);
 
-    const scripts = path.resolve(import.meta.dirname, '../../../scripts/automation');
+    const scripts = path.resolve(import.meta.dirname, '../../scripts/automation');
     const reconcile = fs.readFileSync(path.join(scripts, 'reconcile-backlog.sh'), 'utf8');
     assert.match(reconcile, /git restore --staged --worktree -- docs\/backlog\.md/);
     const notify = fs.readFileSync(path.join(scripts, 'lib/notify-email.sh'), 'utf8');

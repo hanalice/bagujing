@@ -1,6 +1,6 @@
 /**
  * E13：pre-commit 拦截暂存区硬编码口令、密钥、私钥与连接串。
- * 用例 ID 与 docs/test_cases.md §2.39 对齐。
+ * 用例 ID 与 docs/ops-test-cases.md §2.39 对齐。
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dirname, '../../..');
+const REPO_ROOT = path.resolve(__dirname, '../..');
 const SCAN_SCRIPT = path.join(REPO_ROOT, 'scripts/check-staged-secrets.sh');
 const PRE_COMMIT = path.join(REPO_ROOT, '.githooks/pre-commit');
 const WF_DIR = path.join(REPO_ROOT, '.github/workflows');

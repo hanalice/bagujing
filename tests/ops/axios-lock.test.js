@@ -1,20 +1,19 @@
 /**
  * V2：frontend/package-lock.json 将运行时直接依赖 axios 钉到 1.20.0。
- * 用例 ID 与 docs/test_cases.md §4.15 对齐。
- * 只读锁文件 / 安装副本 / 源码 / 工作流；IT 经 Vite SSR 加载 request.ts 并 stub adapter。
+ * 用例 ID 与 docs/ops-test-cases.md §4.15 对齐。
+ * 只读锁文件 / 安装副本 / 源码 / 工作流。请求与 401 行为在 frontend/src/utils/axios-lock.spec.ts。
  * 测码内禁止 npm install、禁止联网。
  */
-import { describe, it, before, after } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { parseSemver, rangeAllows } from '../../../scripts/automation/pick-vulnerability-upgrade.js';
+import { fileURLToPath } from 'node:url';
+import { parseSemver, rangeAllows } from '../../scripts/automation/pick-vulnerability-upgrade.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dirname, '../../..');
+const REPO_ROOT = path.resolve(__dirname, '../..');
 const FRONTEND_ROOT = path.join(REPO_ROOT, 'frontend');
 const LOCK_PATH = path.join(FRONTEND_ROOT, 'package-lock.json');
 const PKG_PATH = path.join(FRONTEND_ROOT, 'package.json');
@@ -63,62 +62,7 @@ function compareSemverText(left, right) {
   return a.patch - b.patch;
 }
 
-/** 为 SSR 加载 request.ts 准备 jsdom 全局（localStorage / document）。 */
-function installJsdomGlobals() {
-  const require = createRequire(path.join(FRONTEND_ROOT, 'package.json'));
-  const { JSDOM } = require('jsdom');
-  const dom = new JSDOM('<!doctype html><html><body></body></html>', {
-    url: 'http://localhost/settings',
-  });
-  globalThis.window = dom.window;
-  globalThis.document = dom.window.document;
-  globalThis.localStorage = dom.window.localStorage;
-  globalThis.location = dom.window.location;
-  return dom;
-}
-
-let viteServer;
-let requestMod;
-
-async function loadRequestModule() {
-  if (requestMod) return requestMod;
-  installJsdomGlobals();
-  const viteHref = pathToFileURL(path.join(FRONTEND_ROOT, 'node_modules/vite/dist/node/index.js')).href;
-  const { createServer } = await import(viteHref);
-  viteServer = await createServer({
-    root: FRONTEND_ROOT,
-    configFile: path.join(FRONTEND_ROOT, 'vite.config.ts'),
-    plugins: [{
-      name: 'stub-https-proxy-agent',
-      enforce: 'pre',
-      resolveId(id) {
-        if (id === 'https-proxy-agent') return '\0stub-https-proxy-agent';
-      },
-      load(id) {
-        if (id === '\0stub-https-proxy-agent') {
-          return 'export default class HttpsProxyAgent { constructor(_opts) {} }';
-        }
-      },
-    }],
-    ssr: { noExternal: ['axios'] },
-    server: { middlewareMode: true },
-    appType: 'custom',
-    logLevel: 'silent',
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
-  requestMod = await viteServer.ssrLoadModule('/src/utils/request.ts');
-  return requestMod;
-}
-
-describe('V2 frontend axios 1.20.0 锁文件与运行时', () => {
-  before(async () => {
-    await loadRequestModule();
-  });
-
-  after(async () => {
-    if (viteServer) await viteServer.close();
-  });
-
+describe('V2 frontend axios 1.20.0 锁文件', () => {
   it('UT-FE-AXIOS-01: lockfile 安装条目版本为 1.20.0', () => {
     const lock = readLock();
     const entry = lock.packages['node_modules/axios'];
@@ -258,67 +202,6 @@ describe('V2 frontend axios 1.20.0 锁文件与运行时', () => {
     assert.equal(requestSrc.includes('}) as Promise<T>;'), false);
     assert.equal(requestSrc.includes('return service(axiosConfig) as Promise<T>'), false);
     assert.equal(requestSrc.includes('AxiosResponseResult'), false);
-  });
-
-  it('IT-FE-AXIOS-01: 升版后 axios.create 实例仍可发请求', async () => {
-    const service = requestMod.default;
-    assert.equal(typeof service, 'function');
-    assert.equal(service.defaults.timeout, 10000);
-    assert.equal(service.defaults.baseURL, '/api');
-    let hits = 0;
-    service.defaults.adapter = async (config) => {
-      hits += 1;
-      return {
-        data: { code: 0, data: { ok: true } },
-        status: 200,
-        statusText: 'OK',
-        headers: {},
-        config,
-      };
-    };
-    const data = await service.get('/user/profile');
-    assert.deepEqual(data, { ok: true });
-    assert.equal(hits, 1);
-  });
-
-  it('IT-FE-AXIOS-02: 请求拦截器在升版后仍改写发出 config', async () => {
-    const service = requestMod.default;
-    globalThis.localStorage.removeItem('token');
-    let seen;
-    service.defaults.adapter = async (config) => {
-      seen = config;
-      return {
-        data: { code: 0, data: { ok: true } },
-        status: 200,
-        statusText: 'OK',
-        headers: {},
-        config,
-      };
-    };
-    await service.get('/categories');
-    assert.equal(typeof seen.headers, 'object');
-    assert.equal(String(seen.url || '').includes('/categories'), true);
-    assert.equal(Number.isFinite(seen.metadata?.startedAt), true);
-  });
-
-  it('IT-FE-AXIOS-03: 401 仍走既有清会话回归', async () => {
-    const service = requestMod.default;
-    globalThis.localStorage.setItem('token', 'jwt-v2-axios');
-    service.defaults.adapter = async (config) => Promise.reject({
-      config,
-      response: {
-        status: 401,
-        data: { code: 401, message: 'Unauthorized' },
-        headers: {},
-        config,
-        statusText: '',
-      },
-      isAxiosError: true,
-      name: 'AxiosError',
-      message: 'Request failed with status code 401',
-    });
-    await assert.rejects(() => service.get('/user/profile'));
-    assert.equal(globalThis.localStorage.getItem('token'), null);
   });
 
   it('IT-FE-AXIOS-04: 门禁脚本仍在且本项不靠改工作流使绿', () => {

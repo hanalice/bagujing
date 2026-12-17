@@ -20,9 +20,9 @@ import {
   MAX_PRIORITY_STEP,
   NEW_ROW_SOURCE,
   REVISION_KEYWORD,
-} from '../../../scripts/automation/audit-reason-write.js';
+} from '../../scripts/automation/audit-reason-write.js';
 
-const ROOT = path.resolve(import.meta.dirname, '../../..');
+const ROOT = path.resolve(import.meta.dirname, '../..');
 const PROCESS_DECIDE = path.join(ROOT, 'scripts/automation/process-decide.js');
 const DAILY_FIX = path.join(ROOT, 'scripts/automation/daily-fix.sh');
 const WEEKLY_SCAN = path.join(ROOT, 'scripts/automation/weekly-scan.sh');

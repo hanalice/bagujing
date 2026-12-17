@@ -6,9 +6,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkTestPlan } from '../../../scripts/check-pr-test-plan.js';
+import { checkTestPlan } from '../../scripts/check-pr-test-plan.js';
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 describe('PR Test plan', () => {
   it('UT-PR-PLAN-01: 已勾选的条目通过', () => {

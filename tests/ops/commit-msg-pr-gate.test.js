@@ -1,6 +1,6 @@
 /**
  * E12：PR CI 使用与 E11 同一套提交说明校验。
- * 用例 ID 与 docs/test_cases.md §2.38 对齐。
+ * 用例 ID 与 docs/ops-test-cases.md §2.38 对齐。
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dirname, '../../..');
+const REPO_ROOT = path.resolve(__dirname, '../..');
 const CHECK_SCRIPT = path.join(REPO_ROOT, 'scripts/check-commit-msg.sh');
 const PR_WRAPPER = path.join(REPO_ROOT, 'scripts/check-pr-commit-msgs.sh');
 const PRE_COMMIT = path.join(REPO_ROOT, '.githooks/pre-commit');

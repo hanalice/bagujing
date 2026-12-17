@@ -1,6 +1,6 @@
 /**
  * E16：PR 新增可执行行行覆盖率 <80% 则 CI 失败。
- * 用例 ID 与 docs/test_cases.md §2.62 对齐。
+ * 用例 ID 与 docs/ops-test-cases.md §2.62 对齐。
  * 纯函数用内联 unified diff / lcov 夹具；CLI 用 os.tmpdir() 下的临时 git 仓库，不联网、不碰工作区历史。
  */
 import { describe, it, after } from 'node:test';
@@ -16,10 +16,10 @@ import {
   parseLcov,
   evaluateDiffCoverage,
   formatResult,
-} from '../../../scripts/check-diff-coverage.js';
+} from '../../scripts/check-diff-coverage.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PROJECT_ROOT = path.resolve(__dirname, '../../..');
+const PROJECT_ROOT = path.resolve(__dirname, '../..');
 const SCRIPT = path.join(PROJECT_ROOT, 'scripts', 'check-diff-coverage.js');
 const QA_YML = path.join(PROJECT_ROOT, '.github', 'workflows', 'qa.yml');
 const PRE_COMMIT = path.join(PROJECT_ROOT, '.githooks', 'pre-commit');

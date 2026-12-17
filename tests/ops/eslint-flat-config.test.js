@@ -1,6 +1,6 @@
 /**
  * A81 / P2-6：后端 ESLint flat config 契约测试。
- * 用例 ID 与 docs/test_cases.md §2.15 对齐。
+ * 用例 ID 与 docs/ops-test-cases.md §2.15 对齐。
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,10 +8,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { ESLint } from 'eslint';
+import { createRequire } from 'node:module';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BACKEND_ROOT = path.resolve(__dirname, '../..');
+const BACKEND_ROOT = path.resolve(__dirname, '../../backend');
+const { ESLint } = createRequire(path.join(BACKEND_ROOT, 'package.json'))('eslint');
 const ESLINT_CONFIG_PATH = path.join(BACKEND_ROOT, 'eslint.config.js');
 const PACKAGE_JSON_PATH = path.join(BACKEND_ROOT, 'package.json');
 
@@ -163,7 +164,7 @@ describe('2.15 后端 ESLint flat config（A81 / P2-6）', () => {
 
   it('UT-BE-LINT-05: 对故意违规 fixture 仍能报 error（非空跑）', async () => {
     // 探针放在 backend 树内的隔离目录，避免 ESLint 忽略 cwd 外路径；测后删除，不污染业务 src
-    const probeDir = path.join(__dirname, 'fixtures', 'eslint-probe');
+    const probeDir = path.join(BACKEND_ROOT, 'src/tests/fixtures/eslint-probe');
     const probePath = path.join(probeDir, 'eslint-probe-undef.js');
     fs.mkdirSync(probeDir, { recursive: true });
     try {

@@ -1,6 +1,6 @@
 /**
  * E15：历史行覆盖率前后端各 ≥60% 才放行（严格小于 60 拦截，恰好 60 放行）。
- * 用例 ID 与 docs/test_cases.md §2.61 对齐。
+ * 用例 ID 与 docs/ops-test-cases.md §2.61 对齐。
  * 测法：临时 results.json + QA_REPORT_PATH 隔离写报告，spawnSync 调 format-qa-report.js；
  * 其余静态读脚本、钩子、工作流。不联网、不跑真实覆盖率采集。
  */
@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BACKEND_ROOT = path.resolve(__dirname, '../..');
+const BACKEND_ROOT = path.resolve(__dirname, '../../backend');
 const PROJECT_ROOT = path.resolve(BACKEND_ROOT, '..');
 const SCRIPTS_DIR = path.join(PROJECT_ROOT, 'scripts');
 const QA_REPORT_SH = path.join(SCRIPTS_DIR, 'qa-report.sh');

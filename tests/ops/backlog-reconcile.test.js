@@ -7,9 +7,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { reconcileText, unionTexts } from '../../../scripts/automation/backlog-reconcile.js';
+import { reconcileText, unionTexts } from '../../scripts/automation/backlog-reconcile.js';
 
-const ROOT = path.resolve(import.meta.dirname, '../../..');
+const ROOT = path.resolve(import.meta.dirname, '../..');
 
 function doc(queueRows, revisionRows, contract = '### S22\n\n- **做**：清会话\n') {
   return [

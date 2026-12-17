@@ -4,7 +4,7 @@
  * S11（§2.36）：去掉未实现的用户/角色配额表述。
  * S14（§2.45）：去掉「月配额」已落地暗示，只写日配额。
  * S29（§2.66）：latency 分档、页头审计、S15 部分风控、近似缓存默认关。
- * 只读 Markdown + 对照源码，不发 HTTP / 不连 Redis / 不调 createAiGuard().middleware。
+ * 用例在 docs/doc-consistency-cases.md。只读 Markdown + 对照源码，不发 HTTP / 不连 Redis / 不调 createAiGuard().middleware。
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dirname, '../../..');
+const REPO_ROOT = path.resolve(__dirname, '../..');
 const DOC_PATH = path.join(REPO_ROOT, 'docs/security-ai-guard.md');
 const GUARD_JS = path.join(REPO_ROOT, 'backend/src/security/ai-guard.js');
 const AI_AUTH_TS = path.join(REPO_ROOT, 'frontend/src/utils/ai-auth.ts');

@@ -9,7 +9,7 @@ import {
   parseOsvTask,
   planClosures,
   prMatchesOsvPackage,
-} from '../../../scripts/automation/close-queue-from-merged-prs.js';
+} from '../../scripts/automation/close-queue-from-merged-prs.js';
 
 function doc(queueRows, revisionRows = ['| 2026-12-01 | 基线 |']) {
   return [

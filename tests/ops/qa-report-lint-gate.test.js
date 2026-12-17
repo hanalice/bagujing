@@ -1,6 +1,6 @@
 /**
  * A82 / P2-6：qa-report.sh 纳入 backend lint 门禁契约测试。
- * 用例 ID 与 docs/test_cases.md §2.16 对齐。
+ * 用例 ID 与 docs/ops-test-cases.md §2.16 对齐。
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BACKEND_ROOT = path.resolve(__dirname, '../..');
+const BACKEND_ROOT = path.resolve(__dirname, '../../backend');
 const PROJECT_ROOT = path.resolve(BACKEND_ROOT, '..');
 const QA_REPORT_SH = path.join(PROJECT_ROOT, 'scripts', 'qa-report.sh');
 const FORMAT_QA_REPORT_JS = path.join(PROJECT_ROOT, 'scripts', 'format-qa-report.js');

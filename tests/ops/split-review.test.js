@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
   parseReviewerOutput,
   decideSplitRound,
-} from '../../../scripts/automation/lib/split-review.js';
+} from '../../scripts/automation/lib/split-review.js';
 
 describe('split-review', () => {
   it('UT-SPLIT-01: 解析 PASS 与空 FAIL_CODES', () => {

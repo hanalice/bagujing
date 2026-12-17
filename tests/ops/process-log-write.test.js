@@ -14,9 +14,9 @@ import crypto from 'node:crypto';
 import {
   applyLogProposals,
   writeProposalsToProcessBacklog,
-} from '../../../scripts/automation/process-log-write.js';
+} from '../../scripts/automation/process-log-write.js';
 
-const ROOT = path.resolve(import.meta.dirname, '../../..');
+const ROOT = path.resolve(import.meta.dirname, '../..');
 const TEMPLATE = fs.readFileSync(
   path.join(ROOT, 'docs/process-backlog.md'),
   'utf8',

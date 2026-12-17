@@ -158,7 +158,7 @@ mkdir -p "$LOG_DIR"
 MSG_FILE="$LOG_DIR/.daily-fix-commit-msg"
 rm -f "$MSG_FILE"
 
-# 规格是否合格：第 1 章不得改；用例表行有增删，或表格已覆盖当前 ID 且文件未改。
+# 规格是否合格：第 1 章不得改；第 2–4 章未改，或只增删了验收表行。
 spec_phase_ok() {
   local tmp base
   tmp="$(mktemp -d)"
@@ -224,15 +224,15 @@ build_spec_prompt() {
 $CONTEXT
 
 ## 本阶段唯一交付
-只改 \`docs/test_cases.md\` 第 2–4 章的用例表。先读现有编号（UT / IT / SEC / E2E / UT-FE / MON），找出覆盖 backlog \`### $ID\` 所缺的用例行。契约仍以 backlog 为准，不要把「做 / 不做 / residual」抄进本文档。
+只改 \`docs/test_cases.md\` 第 2–4 章的验收表。先读现有 \`AC-\` 编号，找出用户能对上、但表里还没有的结果。契约仍以 backlog 为准，不要把「做 / 不做 / residual」抄进本文档，也不要把 stub、函数名、调用次数写进本表。
 
 ## 硬性要求
 1. **禁止**修改任何代码、测试文件、\`docs/backlog.md\`、\`docs/internal/\`、其它文档。不要 git。**禁止改第 1 章**（测试策略矩阵）。第 1 章只保留分层，禁止写入具体 backlog 条目。
-2. 第 2–4 章已经有覆盖本任务的用例行（ID、场景、可判定预期）时，不要为了产生 diff 再改文件。缺行才新增或修订表格行。
-3. 新增行遵循现有 ID 规则：\`层级-主题-序号\`（如 UT-CHAT-SSE-01）。能并入现有小节就并入，否则在第 2、3 或 4 章下开新小节。表行以 \`| UT-\` / \`| IT-\` / \`| SEC-\` / \`| E2E-\` / \`| MON-\` 开头。
-4. 每一行必须写清：场景（输入/前置）和可判定的预期结果（含关键报文、状态码或调用顺序）。不要写「应表现正常」这类空话。
-5. 这些 ID 是下一阶段测试代码的契约：\`it()\` 标题必须包含该 ID。
-6. **无人值守**：由 daily-fix.sh 拉起，没有人类操作员。禁止问「请确认」「能否开始」。仓库里「先出计划再等确认」对本任务视为调用方已授权。缺用例就必须改表格；只写计划不改文件视为失败。表格已覆盖时保持文件不动。
+2. 第 2–4 章已经有覆盖本任务的验收行（ID、场景、用户能看到的结果）时，不要为了产生 diff 再改文件。用户结果没变时不要改表。缺的用户结果才新增或修订表格行。
+3. 新增行用 \`AC-主题-序号\`（如 AC-CHAT-09）。能并入现有小节就并入，否则在第 2、3 或 4 章下开新小节。表行以 \`| AC-\` 开头。
+4. 每一行只写使用产品的人：谁、在什么情况下、最后能看到什么。不要写「应表现正常」这类空话，也不要写测试怎么实现。
+5. 这些 ID 给下一阶段用：锁住该用户结果的 \`it()\` 标题必须包含该 ID。函数级检查继续留在测试代码里，不要为它们再开表行。
+6. **无人值守**：由 daily-fix.sh 拉起，没有人类操作员。禁止问「请确认」「能否开始」。仓库里「先出计划再等确认」对本任务视为调用方已授权。用户能看到的结果还没有验收行时必须改表格，不能只写计划。用户结果没变时保持文件不动，本阶段也算通过。
 
 ${EXTRA_INSTRUCTION:-}
 EOF
@@ -255,11 +255,11 @@ $CONTEXT
 ## 工作顺序（必须按序，禁止先写测试再补文档）
 1. 打开 \`docs/test_cases.md\` 第 2–4 章，确认已登记的用例 ID、场景与预期结果。若仍缺表格行，先补表再写代码。禁止改第 1 章。
 2. 再改生产代码。对照 \`### $ID\` 的做 / 不做 / residual，不要做 residual 里的事。
-3. 最后在 \`backend/src/tests/\` 新增或扩展单测：每个新 \`it()\` 标题包含文档中的用例 ID（如 \`UT-CHAT-SSE-01: ...\`），断言必须与表格「预期结果」一致。测试不联网、不调真实上游（沿用现有 mock 风格）。
+3. 最后补测试：锁住本任务用户结果的 \`it()\` 标题包含手册中的 \`AC-\` ID，断言与表格「预期结果」一致。函数级检查可以另起 \`it()\`，不必写进手册。测试不联网、不调真实上游（沿用现有 mock 风格）。
 
 ## 硬性要求
 1. 只做这一个任务，不要顺手改无关代码、不要重排格式、不要升级依赖。
-2. 用例表在第 2–4 章。已有覆盖本任务的用例行时不要再改 \`docs/test_cases.md\`。缺行才补表格。只写测试但表格没有对应 ID，或只改文档不写测试，均视为未完成。禁止改第 1 章。
+2. 验收表在第 2–4 章。用户能看到的结果变了才补 \`AC-\` 行；只改内部实现时不要改 \`docs/test_cases.md\`。只改手册不写测试，视为未完成。禁止改第 1 章。
 3. 后端测试命令是 \`cd backend && npm test\`（node:test），自己跑一遍确认通过。
 4. 不要修改 \`docs/backlog.md\` 或 \`docs/internal/\`（含状态与 **risk 列**），回写由调用方脚本负责。
 5. 不要执行任何 git 命令（add / commit / push / checkout 一律禁止）。
@@ -333,16 +333,16 @@ run_spec_agent() {
 }
 
 on_spec_retry() {
-  echo "🔁 规格不合格（${SPEC_FAIL_REASON:-missing}），发起第 $1 次返修..."
-  case "${SPEC_FAIL_REASON:-missing}" in
+  echo "🔁 规格不合格（${SPEC_FAIL_REASON:-unknown}），发起第 $1 次返修..."
+  case "${SPEC_FAIL_REASON:-unknown}" in
     chapter1)
-      EXTRA_INSTRUCTION="你改了第 1 章测试策略。请还原第 1 章。只在第 2–4 章表格新增或修订用例行（行首为 | UT- / IT- / SEC- / E2E- / MON-，含场景与可判定预期）。禁止把 backlog 的做 / 不做 / residual 抄进本文档。本阶段禁止写代码。"
+      EXTRA_INSTRUCTION="你改了第 1 章测试策略。请还原第 1 章。只在第 2–4 章表格新增或修订验收行（行首为 | AC-，场景和用户能看到的结果）。禁止把 backlog 的做 / 不做 / residual 抄进本文档。本阶段禁止写代码。"
       ;;
     not_table)
-      EXTRA_INSTRUCTION="第 2 章之后的改动没有落在用例表行上。请新增或修订以 | UT- / IT- / SEC- / E2E- / MON- 开头的表格行。不要改第 1 章，不要抄契约散文。本阶段禁止写代码。"
+      EXTRA_INSTRUCTION="第 2 章之后的改动没有落在验收表行上。请新增或修订以 | AC- 开头的表格行，只写用户能看到的结果。不要改第 1 章，不要抄契约散文。本阶段禁止写代码。"
       ;;
     *)
-      EXTRA_INSTRUCTION="第 2–4 章还没有覆盖 $ID 的用例表行。请在对应章节新增表格行（ID、场景、可判定预期结果）。不要改第 1 章。本阶段禁止写代码。"
+      EXTRA_INSTRUCTION="规格未通过。请还原第 1 章；第 2–4 章若有改动，只能是以 | AC- 开头的验收表行。用户结果没变就不要改手册。本阶段禁止写代码。"
       ;;
   esac
 }
@@ -350,7 +350,7 @@ on_spec_retry() {
 run_spec_phase() {
   EXTRA_INSTRUCTION=""
   agent_until_pred spec_phase_ok "$MAX_REPAIR" \
-    "规格阶段未在第 2–4 章写好用例表（或改动了第 1 章），拒绝继续编码。" \
+    "规格阶段改了第 1 章，或第 2–4 章的改动不是验收表行，拒绝继续编码。" \
     run_spec_agent on_spec_retry
   EXTRA_INSTRUCTION=""
   echo "✅ 规格阶段通过，进入实现阶段"
@@ -379,8 +379,8 @@ $CONTEXT
 
 ## 请检查
 1. 用 \`git diff $BASE_BRANCH\` 看工作区相对基线的完整 diff（此时尚未 commit，不要只用 HEAD）。是否覆盖 \`### $ID\` 契约「做」的全部动作，且没有做「不做 / residual」里的事。
-2. 用例必须在 \`docs/test_cases.md\` 第 2–4 章的表格里（ID、场景、可判定预期结果），且 \`it()\` 能对上。只改第 1 章，或只把 backlog 契约抄成项目符号，必须 FAIL。基线里已经有覆盖本 ID 的用例行时，不必为了产生 diff 再改文件。
-3. 新增测试的 \`it()\` 标题是否包含文档中的用例 ID，断言是否与表格预期一致；是否锁住真正风险（例如把「失败应回补」测成正确行为，必须 FAIL）。
+2. 用户能看到的结果必须在 \`docs/test_cases.md\` 第 2–4 章的 \`AC-\` 表格里（ID、场景、预期结果），且有测试能对上。只改第 1 章，或只把 backlog 契约抄成项目符号，必须 FAIL。用户结果没变时，不必为了产生 diff 再改手册。
+3. 锁住该用户结果的 \`it()\` 标题是否包含手册中的 \`AC-\` ID，断言是否与表格预期一致；是否锁住真正风险（例如把「失败应回补」测成正确行为，必须 FAIL）。函数级检查不必出现在手册里。
 4. 测试全绿不等于任务完成。实现与 backlog 契约不一致，即使测试通过也判 FAIL。
 5. 禁止改 \`docs/backlog.md\`（含 risk 列；状态回写由脚本负责）。若 diff 含该文件，必须 FAIL。
 6. **过测捷径 / 弱断言（辅审重点）**：为凑绿而硬编码业务结果、复制期望字符串冒充实现、删除或放宽既有断言、把失败路径改成断言成功行为、引入仅服务测试且上线无调用方的死代码——任一条必须 FAIL。
@@ -435,7 +435,7 @@ repair_after_review() {
 
 $REVIEW_GAPS
 
-请补全实现、\`docs/test_cases.md\` 用例行与回归测试（it 标题含用例 ID）。不要修改 docs/backlog.md 或 docs/internal/，不要 git commit。"
+请补全实现与回归测试。若用户能看到的结果变了，同步 \`docs/test_cases.md\` 的 \`AC-\` 行，并让锁住该结果的 it 标题含该 ID。不要修改 docs/backlog.md 或 docs/internal/，不要 git commit。"
   run_agent
   RUN_STAGE="qa"
   run_gate_with_repair || { RUN_REASON=qa_failed; RUN_QA=false; exit 1; }
@@ -456,8 +456,8 @@ RUN_QA=true
 git_sandbox_abandon_if_empty || exit 1
 
 if ! ensure_spec_synced_with_tests; then
-  echo "🚫 测试源码已改，但用例表不合格（${SPEC_FAIL_REASON:-missing}），回喂编码 agent..."
-  EXTRA_INSTRUCTION="测试文件已改，但 docs/test_cases.md 的第 2–4 章用例表仍不合格（${SPEC_FAIL_REASON:-missing}）。请补表格中的用例 ID / 场景 / 预期结果，并让 it() 标题包含这些 ID。禁止改第 1 章。不要修改 docs/backlog.md 或 docs/internal/，不要 git commit。"
+  echo "🚫 测试源码已改，但用例表不合格（${SPEC_FAIL_REASON:-unknown}），回喂编码 agent..."
+  EXTRA_INSTRUCTION="测试文件已改，但 docs/test_cases.md 的第 2–4 章验收表仍不合格（${SPEC_FAIL_REASON:-unknown}）。若用户结果变了，请补 | AC- 行的 ID / 场景 / 预期结果，并让锁住该结果的 it() 标题包含该 ID。禁止改第 1 章。用户结果没变就不要改手册。不要修改 docs/backlog.md 或 docs/internal/，不要 git commit。"
   run_agent
   RUN_STAGE="qa"
   run_gate_with_repair || { RUN_REASON=qa_failed; RUN_QA=false; exit 1; }
