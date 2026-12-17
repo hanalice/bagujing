@@ -139,7 +139,9 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | F21 | feat | flywheel | auto | done | 50 |  | 业务审计 reason 排行：读 ai_audit_logs（+可选 NDJSON）→带门控的提案对象（不写盘；禁 auto） |
 | F22 | feat | flywheel | auto | done | 60 |  | 将审计提案只写入业务 backlog：调优先级数字或追加 assist（禁 auto；无提案则原文不变） |
 | F23 | feat | flywheel | auto | done | 70 |  | 低频审计排行 CLI/cron 壳：调 F21+F22；支持 dry-run；与 F13/process-decide 并存 |
-| F24 | feat | flywheel | manual | todo | 80 | high | 本机任务计划/cron 挂载 F23（运维壳；禁止改代码默认强制跑） |
+| F24 | feat | flywheel | manual | split |  |  | 已拆为 F241 / F242 |
+| F241 | feat | flywheel | auto | done | 80 | low | 运维/飞轮文档补 F23 路径级 cron/任务计划示例（可选挂载；禁写成日修默认必跑） |
+| F242 | feat | flywheel | manual | todo | 90 | high | 本机 crontab/任务计划真挂载 audit-reason-rank-cron（运维壳；禁改代码默认强制跑） |
 | S19 | fix | scan | auto | done | 100 |  | finalize/reject 审计贯通 actionName/pageTitle/userAgent/pagePath；CORS 放行对应页头 |
 | S20 | fix | scan | auto | done | 110 |  | 助教 Markdown 消毒与答案区白名单对齐（ALLOWED_TAGS/ATTR） |
 | S21 | feat | scan | auto | done | 120 |  | getMetrics 导出 latencyBuckets 四档延迟计数 |
@@ -437,13 +439,23 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 
 - **做**：提供可执行入口（CLI，及可选 `audit-reason-rank-cron.sh` 风格壳）：默认读业务审计（可配置 SQLite/`ai_audit_logs` 导出夹具与可选 NDJSON 审计路径），串联 F21+F22；支持 `--dry-run`（只打印提案、不改 md）。可对独立 kind 调用 `automation_record`，不得冒充 `daily-fix` / `weekly-scan` / F13 分析 kind 计次。与 F13、`process-decide` 并存。单测：`--dry-run` 后 backlog 原文不变；非 dry-run 可对临时目录断言只碰业务 backlog（不碰 process-backlog）；样本不足路径不改 md。
 - **不做**：改 `daily-fix.sh` 选单逻辑或强制插入日修主路径；在脚本内注册系统 crontab / Windows 任务；读流水线 NDJSON/cron 当主数据源（属 F1/F13）；发邮件正文（通知另条）；改审计 schema。
-- **residual**：本机任务计划挂载见 F24（manual）。
+- **residual**：本机挂载见 F241（文档示例）/ F242（manual 真挂载）；父项 F24。
 
 ### F24
 
-- **做**：在已跑日修的本机用任务计划或 cron 低频挂载 F23 入口（建议与 F13 / `process-decide-cron` 错开槽位）。可在部署/运维文档补一句路径级示例，不把「每次日修必跑审计排行」写进仓库代码默认。
-- **不做**：改代码默认值迫使排行作业必跑；把 SMTP 或仓库凭据写入本项；自动 `git stash` 脏工作区；改 `process-decide` 阈值或 F21 自检阈值。
-- **residual**：邮件正文是否附排行摘要另条。真要改日修主路径串联须另开条目并冻契约。
+已由人/机拆为 F241 / F242。周扫描不得把本父项改回 `todo`，不得把 F242 改成 `auto`，不得把未写「做 / 不做 / residual」的子项标成 `auto`。总约束仍有效：不把「每次日修必跑审计排行」写进仓库代码默认；与 F13 / `process-decide-cron` 并存；不改 `process-decide` 阈值或 F21 自检阈值；不把 SMTP/仓库凭据写入本项文档或脚本；自动 `git stash` 脏工作区不在范围。
+
+### F241
+
+- **做**：在 `docs/automation-harness.md`（必要时一句交叉引用部署/运维文档）补**可选**路径级示例：如何用本机 cron 或 Windows 任务计划低频调用已有 F23 入口（`scripts/automation/audit-reason-rank-cron.sh` 或等价 CLI），建议槽位与 F13 分析、`process-decide-cron` 及日修错开，并写明与它们并存、互不替代。示例只给仓库相对路径与占位项目根，**不**含真实主机名、凭据、SMTP。只读单测锁：文档出现该壳（或 CLI）路径字面量；出现「可选」或等价「非日修默认必跑」表述；`daily-fix.sh` 源码 hash/正文不因本项被改成强制串联排行。可同步 `docs/test_cases.md` 只读用例 ID。
+- **不做**：在本机执行 `crontab`/`schtasks` 或写 `/etc/cron.*`（属 **F242**）；改 `daily-fix.sh` / `weekly-scan.sh` 选单或默认串联排行；改 F21–F23 行为或 F21 自检阈值；改 `process-decide` 阈值或状态机；把 SMTP/仓库凭据写入文档；代做 **F141**（F13 文档示例）；在本机真挂载（属 **F242**）。
+- **residual**：本机是否真挂载见 **F242**（manual）。邮件是否附排行摘要另条。真要改日修主路径串联须另开条目并冻契约。
+
+### F242
+
+- **做**：在已跑日修的本机用 crontab 或 Windows 任务计划低频注册 F23 入口（`audit-reason-rank-cron.sh` 或等价 CLI），建议与 F13 分析、`process-decide-cron` 及日修错开槽位，与它们并存。代码与仓库默认保持「不强制跑审计排行」。
+- **不做**：改仓库代码默认值或把排行强制写入 `daily-fix.sh`；把 SMTP 或仓库凭据写入本项；自动 `git stash` 脏工作区；改 `process-decide` 阈值或 F21 自检阈值；代做 **F241** 文档示例；动 F13/F142 的既有挂载。
+- **residual**：邮件正文是否附排行摘要另条。真要改日修主路径串联须另开条目并冻契约。未做 **F241** 时仍可凭 F23 壳路径手工挂载。
 
 ### S19
 
@@ -774,3 +786,5 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-17 | 人/机拆 F14：父项 split；F141 auto+low（飞轮文档路径级 cron/任务计划示例，可选挂载）；F142 manual（本机真挂载 process-log-analyze-cron） |
 | 2026-12-17 | F141 完成：运维/飞轮文档补 F13 路径级 cron/任务计划示例（可选挂载；禁写成日修默认必跑） |
 | 2026-12-17 | F142 完成：本机 WSL crontab 挂载 process-log-analyze-mount（周日 21:37，日修后独立槽位）；提案落盘就地提交本地 main 随日修 PR 进 origin；调度整体自 Windows 任务计划迁入 WSL cron + @reboot 补跑 |
+| 2026-12-17 | 人/机拆 F24：父项 split；F241 auto+low（飞轮文档补 F23 路径级 cron/任务计划示例，可选挂载）；F242 manual（本机真挂载 audit-reason-rank-cron） |
+| 2026-12-17 | F241 完成：运维/飞轮文档补 F23 路径级 cron/任务计划示例（可选挂载；禁写成日修默认必跑） |
