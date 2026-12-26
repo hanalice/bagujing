@@ -47,6 +47,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 
 | ID  | 提出日 | 角色 | 问题 | 推荐 |
 | --- | --- | --- | --- | --- |
+| S339 | 2026-12-23 | Security | 生产（`NODE_ENV=production`）未配置或仍为仓库占位值的 `JWT_SECRET` / `AI_CLIENT_CREDENTIALS`，后端启动应直接拒绝，还是只打 error 级告警继续跑？ | 生产拒绝启动（fail-fast），非生产只告警；合入前由运维确认生产 env 已配齐 |
 
 ---
 
@@ -165,6 +166,10 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S34 | fix | user | auto | done | 240 | low | iPhone/iPad 底栏不被 Safari 工具栏裁切：壳高 100dvh（vh 后备），安全区留白加在底栏 4rem 之外 |
 | S334 | fix | scan | auto | done | 250 | high | S31 落盘：无效 client token 达阈后按 IP 冷却；计数仍按 clientId（对齐 S15） |
 | S335 | fix | scan | auto | done | 260 | high | 题目解析页非答案 v-html 字段消毒与答案区 ALLOWED_TAGS/ATTR 对齐 |
+| S336 | fix | scan | auto | todo | 270 | high | chat 客户端中途断开时中止上游流（断开判定改挂响应 close，审计记 client_abort） |
+| S337 | fix | scan | auto | todo | 280 | high | generate 结构化解析再试路径：配额与审计计入两次上游调用，第二次熔断不全额回补 |
+| S338 | fix | scan | auto | todo | 290 | high | AI 路由 5xx 响应与 chat SSE 错误事件不再回传内部异常原文（明确 4xx 文案不变） |
+| S340 | fix | scan | assist | todo | 300 | low | 文档对齐：`AI_JWT_SECRET` 在服务端进程内不生效（换票票与登录票同用 `JWT_SECRET`），部署文档 §3 与 example 说明改为如实 |
 
 
 ---
@@ -673,6 +678,32 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 - **不做**：改答案三字段 / legacy 管线（`structuredFieldToSafeHtml` / `legacyAnswerToSafeHtml`）既有行为；放宽白名单；改后端 `html-sanitizer.js` 或入库路径；改助教 `assistant-markdown.ts`（**S20** 已对齐）。
 - **residual**：题库侧服务端字段若未消毒仍依赖前端白名单；默认 DOMPurify 已剥事件属性，本项收紧标签面。C42 residual「其它字段 DOMPurify 保持不动」由本项收口。
 
+### S336
+
+- **做**：`backend/src/server-express.js` 的 `POST /api/chat` 不再用 `req.on('close')` 判定客户端断开（路由前有异步 middleware，进入 handler 时请求侧 close 已触发过，之后断开不会再通知）；改为监听响应 `res.on('close')`，且仅当 `!res.writableEnded` 时调用 `abortController.abort()`。正常 `done` 后 `res.end()` 引起的 close 不得触发 abort。断开后 `classifyChatStreamFailure` 得到 `client_abort`，审计 `upstreamReached` 为 `true`，按已产出内容结算（沿用 A4/C51），不得再向已关闭的响应写 SSE。单测 `it()` 标题含用例 ID：用真实 `http` 监听临时端口、经过与生产同序的异步 middleware 挂载 chat，上游桩逐段慢吐；客户端收到首个 `delta` 后断开 → 桩收到的 `signal.aborted === true`，审计 `reason === 'client_abort'`；正常读完到 `done` → 桩 signal 未被 abort，`reason === 'stream_done'`。可同步 `docs/test_cases.md`。
+- **不做**：改 `answer/generate` 同步路径的取消语义；改 SSE 事件类型/字段；改 D21 切备用、D12 熔断、SSE 空闲超时阈值；改 Guard 并发槽释放时机（已挂 `res` 的 close/finish）；改前端 `AiAssistant.vue`。
+- **residual**：上游已计费但被中止的部分仍按估算/上游 usage 结算。generate 客户端断开后上游仍会跑完，本项不处理。
+
+### S337
+
+- **做**：`POST /api/problems/:id/answer/generate` 在 S25「首次有正文但结构化解析失败、同请求再 invoke 一次」路径上：①两次都返回且都带 `usage` 双字段时，传给 `finalize` 的 `usage` 为两次之和（`token_source=upstream`）；任一次缺 usage 时走估算，`promptTokens` 按两次计、`completionText` 计入两次正文。成功（`generated_answer`）与两次都失败（`invalid_structured_answer`）两条终态都适用。②第二次调用遇熔断 open 时，`finalize` 的 `upstreamReached` 为 `true`、按第一次的用量结算，不得全额回补预扣；HTTP 仍为 503 / `reason: 'circuit_open'`。③第二次调用抛出其它异常走外层 `server_error` 时，同样计入第一次用量、`upstreamReached` 为 `true`。单测 mock 上游：首次非法 JSON（usage 100/50）+ 第二次合法（usage 100/60）→ 审计 `total_tokens === 310`；首次非法 + 第二次熔断 open → 审计 `upstream_reached === 1` 且 total > 0，配额未被全额回补；未走再试的单次成功路径审计数字不变。可同步 `docs/test_cases.md`。
+- **不做**：改 D11 429/5xx 内部重试次数或其计账；改 D21 切备用；改 S25 再试次数（仍至多 1 次）；改 `finalize` 签名语义或审计列；改 chat 路径；改默认限额数字。
+- **residual**：D11 内部重试与 D21 主备切换中失败的那几次上游调用若无 usage 仍不计入，另条。
+
+### S338
+
+- **做**：AI 相关服务端错误不再把内部异常的 `message` 原文回给客户端：①`POST /api/chat` 外层 catch 发出的 SSE `{ type: 'error', message }`：`reason === 'sse_idle_timeout'` 保持现有 `'Stream idle timeout'`，其余一律为固定文案 `'AI service temporarily unavailable'`；②`answer/generate` 外层 catch 的 HTTP 500 `message` 改为同一固定文案；③全局错误兜底中间件在状态码 ≥500 时 `message` 为 `'Internal Server Error'`，<500 保持现有行为。异常原文继续只进服务端 `console.error`（带 requestId），审计 `reason` / `upstreamStatus` 不变。单测 `it()` 标题含用例 ID：上游桩抛出带唯一标记串的异常 → SSE 正文、generate 500 响应体、兜底 500 响应体都不含该标记串；审计 `reason` 与改前一致；`missing_api_key`、`empty_message`、Prompt 预算、503 `circuit_open` 与 4xx 文案逐字不变。可同步 `docs/test_cases.md`。
+- **不做**：改 SSE 事件类型或字段集合；改 HTTP 状态码；改前端展示或上报逻辑；改已有显式 4xx/503 文案；新增错误码体系或 i18n。
+- **residual**：前端仍原样展示并上报服务端给出的 `message`，固定文案后不再携带细节。非 AI 路由的 4xx 文案不在本项。
+
+### S340
+
+分级 `assist`：契约可冻，但本周 auto 新增已达 3 条上限；下周周扫或拆条可直接升 `auto`+`low`。
+
+- **做**：只改文档与示例注释：`docs/deployment-and-operations.md` §3 的 `AI_JWT_SECRET` 行、`backend/.env.example` 对应注释、`docs/deploy-aliyun-ecs.md` 生成密钥一句，如实写明——服务端以 `JWT_SECRET` 注入 Guard，换票 JWT 与登录票同用 `JWT_SECRET` 签发和校验，`AI_JWT_SECRET` 仅在单独调用 `createAiGuard` 且未注入密钥时才会读取，常规部署无需配置。E17 风格只读单测锁该说明出现，既有 §3 键名断言不破。
+- **不做**：改 `ai-guard.js` / `server-express.js` 的取值顺序；删除 `AI_JWT_SECRET` 键（E17 仍要求表中名在代码出现）；改 `scripts/ecs-bootstrap.sh`；涉及 **S339** 的启动校验。
+- **residual**：生产占位密钥是拒绝启动还是告警见待决 **S339**。
+
 ## 修订记录
 
 
@@ -801,3 +832,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-17 | 人/机拆 F24：父项 split；F241 auto+low（飞轮文档补 F23 路径级 cron/任务计划示例，可选挂载）；F242 manual（本机真挂载 audit-reason-rank-cron） |
 | 2026-12-17 | F241 完成：运维/飞轮文档补 F23 路径级 cron/任务计划示例（可选挂载；禁写成日修默认必跑） |
 | 2026-12-23 | 人/机拆 F242：父项 split；F2421 auto+high（audit-reason-rank-mount.sh 挂载包装：调 F23 壳、业务 backlog 提案就地提交，预脏不跑、失败还原，不注册定时任务）；F2422 manual（本机真挂载 audit-reason-rank-mount，错开日修/F13/process-decide 槽位） |
+| 2026-12-23 | 周扫描：新增 auto S336（chat 客户端断开时中止上游流）、S337（generate 结构化再试路径计入两次上游用量）、S338（AI 路由 5xx/SSE 错误不回传异常原文），均 risk=high；待决 S339（生产占位密钥拒绝启动或仅告警）；assist S340（`AI_JWT_SECRET` 文档与实际不符，超本周 auto 限额）；无逾期待决；F2421/F2422 为同日拆条所登，本次不动 |
