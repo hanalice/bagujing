@@ -563,6 +563,20 @@
 | UT-DOC-HARNESS-AUDIT-11 | 不做：不改 F21–F23 行为 / 不改 process-decide 阈值 / 不动 F141 §6.1 | 前置：只读 F23 入口存在性；`scripts/automation/process-decide.js` 源码；切出 §6.1 语境。 | 1. F23 壳或 CLI 文件存在（只读确认，本项不改其行为）；<br>2. `process-decide.js` 仍含既有 `threshold` / `limit` 逻辑（本表不改）；<br>3. §6.1 仍含 `process-log-analyze-cron.sh` 与 F142 挂载说明（F141 既有内容未被本项改写）。 |
 | UT-DOC-HARNESS-AUDIT-12 | residual：真挂载属 F242；与 §2.56 UT-AUDIT-CLI 分界 | 前置：§6.2 语境切片。 | 1. 语境标明真挂载属 **F242**（或等价 residual）；<br>2. 本表 PASS **不**要求 CLI `--dry-run` 行为（属 §2.56 `UT-AUDIT-CLI-*`）；<br>3. 以「未真挂载 / CLI 行为未复测」判 FAIL 则本行失败。 |
 
+### 2.72 审计排行本机挂载包装：调 F23 壳、业务 backlog 提案就地本地提交（F2421）（`tests/ops/audit-reason-rank-mount.test.js` → `scripts/automation/audit-reason-rank-mount.sh`；对照 F142 `process-log-analyze-mount.sh`）
+
+对应 **F2421**（`docs/backlog.md` §F2421；父项 **F242** 已拆）。现状：F23 壳 `audit-reason-rank-cron.sh`（§2.56）只改业务 `docs/backlog.md`、不提交，直接挂载会让次日日修以 `dirty_worktree` 拒跑。完成标准：**做**——新增挂载包装：运行前 `docs/backlog.md` 已脏则不调 F23 并非零退出；否则调 F23 壳，无差分退出 0，有差分只提交 `docs/backlog.md` 到当前本地分支（不 push），提交被钩子取消则还原该文件并非零退出。**不做**——注册 crontab/任务计划（属 **F2422**）；改 F21–F23、`daily-fix.sh`、F142 挂载；`git push` / `git stash`。
+
+**测法**：`node:test`；`fs.mkdtempSync` 建临时 git 仓，把挂载脚本拷到 `scripts/automation/`，旁边放桩 `audit-reason-rank-cron.sh`（按环境变量决定是否改 md、写调用标记）；临时 `HOME`、清掉 `GIT_*` 环境变量、`core.hooksPath` 指向临时钩子目录；禁止联网、禁止动真实仓库。`it()` 标题须包含下表 ID。
+
+| ID | 用例标题 | 场景描述 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| UT-AUDIT-MOUNT-01 | 桩不改 md：无新提交、退出 0 | 前置：干净临时仓；桩 F23 壳不改任何文件。 | 1. 退出码 `0`；<br>2. 桩被调用一次；<br>3. `HEAD` 不变，工作区干净。 |
+| UT-AUDIT-MOUNT-02 | 桩改 md：恰一条本地提交且只含业务 backlog | 前置：干净临时仓含 `docs/backlog.md` 与 `docs/process-backlog.md`；桩向业务 backlog 追加一行。 | 1. 退出码 `0`；<br>2. 恰新增一条提交，变更文件只有 `docs/backlog.md`，首行符合 Conventional Commits；<br>3. `docs/process-backlog.md` 未变，工作区干净。 |
+| UT-AUDIT-MOUNT-03 | 运行前 backlog 已脏：不调 F23、不提交、非零退出 | 前置：临时仓 `docs/backlog.md` 有未提交的人手改动。 | 1. 退出码非 `0`，输出说明 backlog 已有未提交改动；<br>2. 桩未被调用；<br>3. `HEAD` 不变，人手改动原样保留（不 stash、不还原）。 |
+| UT-AUDIT-MOUNT-04 | 提交被钩子取消：还原 backlog、非零退出 | 前置：临时仓 `commit-msg` 钩子恒失败；桩改业务 backlog。 | 1. 退出码非 `0`；<br>2. `HEAD` 不变；<br>3. `docs/backlog.md` 工作区与暂存区均还原为 `HEAD`。 |
+| UT-AUDIT-MOUNT-05 | 不做：不注册定时任务、不 push/stash、日修不引用 | 前置：只读脚本正文与 `scripts/automation/daily-fix.sh`。 | 1. 挂载脚本不含 `crontab`、`schtasks`、`git push`、`git stash`；<br>2. 头注释写明与 F13 挂载、`process-decide-cron`、日修并存且不注册系统定时任务；<br>3. `daily-fix.sh` 不引用 `audit-reason-rank-mount`。 |
+
 
 ### 2.60 PR Test plan 必须已执行（`tests/ops/pr-test-plan.test.js` → `scripts/check-pr-test-plan.js`；`qa.yml` 在 pull_request 上调用）
 
