@@ -47,7 +47,6 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 
 | ID  | 提出日 | 角色 | 问题 | 推荐 |
 | --- | --- | --- | --- | --- |
-| S339 | 2026-12-23 | Security | 生产（`NODE_ENV=production`）未配置或仍为仓库占位值的 `JWT_SECRET` / `AI_CLIENT_CREDENTIALS`，后端启动应直接拒绝，还是只打 error 级告警继续跑？ | 生产拒绝启动（fail-fast），非生产只告警；合入前由运维确认生产 env 已配齐 |
 
 ---
 
@@ -170,6 +169,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S337 | fix | scan | auto | todo | 280 | high | generate 结构化解析再试路径：配额与审计计入两次上游调用，第二次熔断不全额回补 |
 | S338 | fix | scan | auto | todo | 290 | high | AI 路由 5xx 响应与 chat SSE 错误事件不再回传内部异常原文（明确 4xx 文案不变） |
 | S340 | fix | scan | assist | todo | 300 | low | 文档对齐：`AI_JWT_SECRET` 在服务端进程内不生效（换票票与登录票同用 `JWT_SECRET`），部署文档 §3 与 example 说明改为如实 |
+| S339 | fix | scan | auto | todo | 310 | high | 生产未配置或仍为仓库占位值的 `JWT_SECRET` / `AI_CLIENT_CREDENTIALS` 时拒绝启动；非生产只告警 |
 
 
 ---
@@ -702,7 +702,15 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 
 - **做**：只改文档与示例注释：`docs/deployment-and-operations.md` §3 的 `AI_JWT_SECRET` 行、`backend/.env.example` 对应注释、`docs/deploy-aliyun-ecs.md` 生成密钥一句，如实写明——服务端以 `JWT_SECRET` 注入 Guard，换票 JWT 与登录票同用 `JWT_SECRET` 签发和校验，`AI_JWT_SECRET` 仅在单独调用 `createAiGuard` 且未注入密钥时才会读取，常规部署无需配置。E17 风格只读单测锁该说明出现，既有 §3 键名断言不破。
 - **不做**：改 `ai-guard.js` / `server-express.js` 的取值顺序；删除 `AI_JWT_SECRET` 键（E17 仍要求表中名在代码出现）；改 `scripts/ecs-bootstrap.sh`；涉及 **S339** 的启动校验。
-- **residual**：生产占位密钥是拒绝启动还是告警见待决 **S339**。
+- **residual**：生产占位密钥拒绝启动见 **S339**（人已选定 fail-fast）。
+
+### S339
+
+人已选定原推荐：生产 fail-fast，非生产只告警。
+
+- **做**：在真正 `listen` 之前校验 `JWT_SECRET` 与 `AI_CLIENT_CREDENTIALS`。`NODE_ENV=production` 时，任一项未配置、去空白后为空、或仍为仓库占位值，则打印不含密钥原文的 error 并非零退出，不得开始监听。占位值至少包括：`JWT_SECRET` 的 `bagujing-secret-2026`、`CHANGE_ME_JWT_SECRET`；`AI_CLIENT_CREDENTIALS` 的 `web:change_me`、`web:CHANGE_ME_CLIENT_SECRET`。非生产同样检查，但只 `console.error` 告警，继续沿用现有代码回落默认值。`BAGUJING_SKIP_LISTEN=1` 的单测导入不得因缺密钥退出。单测 `it()` 标题含用例 ID：production + 缺 `JWT_SECRET` → 不 listen 且退出码非 0；production + `JWT_SECRET=bagujing-secret-2026` → 同上；production + `AI_CLIENT_CREDENTIALS=web:change_me` → 同上；production + 两项均为非占位值 → 可进入 listen；非 production + 缺项或占位 → 有 error 日志且不因本校验退出。可同步 `docs/deployment-and-operations.md`、`docs/security-ai-guard.md`、`docs/test_cases.md`。
+- **不做**：改非生产回落默认值本身；把 `AI_JWT_SECRET` 纳入本项启动校验（属 **S340** 文档面）；把真实生产密钥写入仓库；改 HMAC / 登录票签发校验语义；改 `scripts/deploy-ecs.sh` 现有 `CHANGE_ME_` 发版拦截（可 residual）；在日志或响应中打印密钥原文。
+- **residual**：合入前由运维确认生产 env 已配齐非占位值，否则发版后进程会起不来。`deploy-ecs.sh` 仍只拦 `CHANGE_ME_`，不拦 `bagujing-secret-2026` / `web:change_me`，另条。
 
 ## 修订记录
 
@@ -833,3 +841,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-17 | F241 完成：运维/飞轮文档补 F23 路径级 cron/任务计划示例（可选挂载；禁写成日修默认必跑） |
 | 2026-12-23 | 人/机拆 F242：父项 split；F2421 auto+high（audit-reason-rank-mount.sh 挂载包装：调 F23 壳、业务 backlog 提案就地提交，预脏不跑、失败还原，不注册定时任务）；F2422 manual（本机真挂载 audit-reason-rank-mount，错开日修/F13/process-decide 槽位） |
 | 2026-12-23 | 周扫描：新增 auto S336（chat 客户端断开时中止上游流）、S337（generate 结构化再试路径计入两次上游用量）、S338（AI 路由 5xx/SSE 错误不回传异常原文），均 risk=high；待决 S339（生产占位密钥拒绝启动或仅告警）；assist S340（`AI_JWT_SECRET` 文档与实际不符，超本周 auto 限额）；无逾期待决；F2421/F2422 为同日拆条所登，本次不动 |
+| 2026-12-26 | S339 待决关闭：人选定生产 fail-fast（未配置或仍为占位值的 JWT_SECRET / AI_CLIENT_CREDENTIALS 拒绝启动），非生产只告警；落盘为 auto+high |
