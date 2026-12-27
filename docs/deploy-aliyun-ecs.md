@@ -185,6 +185,24 @@ chmod 640 /var/lib/bagujing/bagujing.sqlite3
 pm2 start /opt/bagujing/ecosystem.config.cjs --env production
 ```
 
+### 重置管理员 / 用户密码（`deploy` 用户，需版本已包含脚本）
+
+线上管理员密码过弱或遗忘时，在 ECS 服务器本地执行脚本重置，**不暴露任何公网改密接口、不需要重启后端服务**：
+
+```bash
+# 1. 先手动备份一次生产 SQLite
+/opt/bagujing/bin/backup-sqlite.sh
+
+# 2. 在后端目录执行（默认账号 admin，自动读取 /var/lib/bagujing/.env.production 里的 SQLITE_DB）
+cd /opt/bagujing/current/backend
+node scripts/reset-password.js --username admin
+```
+
+- 密码在终端隐藏输入（不回显、不进 shell 历史）并要求两次确认；最少 12 位、UTF-8 不超过 72 字节（bcrypt 上限）、不能与用户名相同。
+- 库文件或用户名不存在会直接报错退出，不会新建空库；写库使用 bcrypt 哈希，同时更新 `updated_at`。
+- 如需改其他 SQLite 文件，可显式指定 `SQLITE_DB=/绝对路径/xx.sqlite3 node scripts/reset-password.js --username ...`。
+- **旧登录 token 不会立即失效**：此前签发的 JWT 仍会在各自 7 天有效期内自然过期。
+
 ---
 
 ## 5. 同机扩展后续其他子域名项目
