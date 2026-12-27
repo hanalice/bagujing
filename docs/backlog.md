@@ -165,7 +165,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S34 | fix | user | auto | done | 240 | low | iPhone/iPad 底栏不被 Safari 工具栏裁切：壳高 100dvh（vh 后备），安全区留白加在底栏 4rem 之外 |
 | S334 | fix | scan | auto | done | 250 | high | S31 落盘：无效 client token 达阈后按 IP 冷却；计数仍按 clientId（对齐 S15） |
 | S335 | fix | scan | auto | done | 260 | high | 题目解析页非答案 v-html 字段消毒与答案区 ALLOWED_TAGS/ATTR 对齐 |
-| S336 | fix | scan | auto | waiting_ack | 270 | high | chat 客户端中途断开时中止上游流（断开判定改挂响应 close，审计记 client_abort） |
+| S336 | fix | scan | auto | done | 270 | high | chat 客户端中途断开时中止上游流（断开判定改挂响应 close，审计记 client_abort） |
 | S337 | fix | scan | auto | todo | 280 | high | generate 结构化解析再试路径：配额与审计计入两次上游调用，第二次熔断不全额回补 |
 | S338 | fix | scan | auto | todo | 290 | high | AI 路由 5xx 响应与 chat SSE 错误事件不再回传内部异常原文（明确 4xx 文案不变） |
 | S340 | fix | scan | assist | todo | 300 | low | 文档对齐：`AI_JWT_SECRET` 在服务端进程内不生效（换票票与登录票同用 `JWT_SECRET`），部署文档 §3 与 example 说明改为如实 |
@@ -844,3 +844,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-26 | S339 待决关闭：人选定生产 fail-fast（未配置或仍为占位值的 JWT_SECRET / AI_CLIENT_CREDENTIALS 拒绝启动），非生产只告警；落盘为 auto+high |
 | 2026-12-27 | F2421 完成：审计排行本机挂载包装 audit-reason-rank-mount.sh：调 F23 壳，业务 backlog 提案就地本地提交（不 push）；预先脏则不跑、提交失败还原（不注册定时任务）（PR #164 已合入） |
 | 2026-12-27 | S336 旁路待手合：chat 客户端中途断开时中止上游流（断开判定改挂响应 close，审计记 client_abort）（risk=high Draft） |
+| 2026-12-27 | S336 完成：chat 客户端中途断开时中止上游流（断开判定改挂响应 close，审计记 client_abort）（PR #165 已合入） |
