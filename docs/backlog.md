@@ -142,7 +142,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | F24 | feat | flywheel | manual | split |  |  | 已拆为 F241 / F242 |
 | F241 | feat | flywheel | auto | done | 80 | low | 运维/飞轮文档补 F23 路径级 cron/任务计划示例（可选挂载；禁写成日修默认必跑） |
 | F242 | feat | flywheel | manual | split |  |  | 已拆为 F2421 / F2422 |
-| F2421 | feat | flywheel | auto | todo | 90 | high | 审计排行本机挂载包装 audit-reason-rank-mount.sh：调 F23 壳，业务 backlog 提案就地本地提交（不 push）；预先脏则不跑、提交失败还原（不注册定时任务） |
+| F2421 | feat | flywheel | auto | done | 90 | high | 审计排行本机挂载包装 audit-reason-rank-mount.sh：调 F23 壳，业务 backlog 提案就地本地提交（不 push）；预先脏则不跑、提交失败还原（不注册定时任务） |
 | F2422 | feat | flywheel | manual | todo | 100 | high | 本机 crontab/任务计划真挂载 audit-reason-rank-mount（与日修/F13/process-decide 错开槽位；禁改代码默认强制跑） |
 | S19 | fix | scan | auto | done | 100 |  | finalize/reject 审计贯通 actionName/pageTitle/userAgent/pagePath；CORS 放行对应页头 |
 | S20 | fix | scan | auto | done | 110 |  | 助教 Markdown 消毒与答案区白名单对齐（ALLOWED_TAGS/ATTR） |
@@ -165,7 +165,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S34 | fix | user | auto | done | 240 | low | iPhone/iPad 底栏不被 Safari 工具栏裁切：壳高 100dvh（vh 后备），安全区留白加在底栏 4rem 之外 |
 | S334 | fix | scan | auto | done | 250 | high | S31 落盘：无效 client token 达阈后按 IP 冷却；计数仍按 clientId（对齐 S15） |
 | S335 | fix | scan | auto | done | 260 | high | 题目解析页非答案 v-html 字段消毒与答案区 ALLOWED_TAGS/ATTR 对齐 |
-| S336 | fix | scan | auto | todo | 270 | high | chat 客户端中途断开时中止上游流（断开判定改挂响应 close，审计记 client_abort） |
+| S336 | fix | scan | auto | waiting_ack | 270 | high | chat 客户端中途断开时中止上游流（断开判定改挂响应 close，审计记 client_abort） |
 | S337 | fix | scan | auto | todo | 280 | high | generate 结构化解析再试路径：配额与审计计入两次上游调用，第二次熔断不全额回补 |
 | S338 | fix | scan | auto | todo | 290 | high | AI 路由 5xx 响应与 chat SSE 错误事件不再回传内部异常原文（明确 4xx 文案不变） |
 | S340 | fix | scan | assist | todo | 300 | low | 文档对齐：`AI_JWT_SECRET` 在服务端进程内不生效（换票票与登录票同用 `JWT_SECRET`），部署文档 §3 与 example 说明改为如实 |
@@ -842,3 +842,5 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-23 | 人/机拆 F242：父项 split；F2421 auto+high（audit-reason-rank-mount.sh 挂载包装：调 F23 壳、业务 backlog 提案就地提交，预脏不跑、失败还原，不注册定时任务）；F2422 manual（本机真挂载 audit-reason-rank-mount，错开日修/F13/process-decide 槽位） |
 | 2026-12-23 | 周扫描：新增 auto S336（chat 客户端断开时中止上游流）、S337（generate 结构化再试路径计入两次上游用量）、S338（AI 路由 5xx/SSE 错误不回传异常原文），均 risk=high；待决 S339（生产占位密钥拒绝启动或仅告警）；assist S340（`AI_JWT_SECRET` 文档与实际不符，超本周 auto 限额）；无逾期待决；F2421/F2422 为同日拆条所登，本次不动 |
 | 2026-12-26 | S339 待决关闭：人选定生产 fail-fast（未配置或仍为占位值的 JWT_SECRET / AI_CLIENT_CREDENTIALS 拒绝启动），非生产只告警；落盘为 auto+high |
+| 2026-12-27 | F2421 完成：审计排行本机挂载包装 audit-reason-rank-mount.sh：调 F23 壳，业务 backlog 提案就地本地提交（不 push）；预先脏则不跑、提交失败还原（不注册定时任务）（PR #164 已合入） |
+| 2026-12-27 | S336 旁路待手合：chat 客户端中途断开时中止上游流（断开判定改挂响应 close，审计记 client_abort）（risk=high Draft） |
