@@ -1167,7 +1167,12 @@ app.post('/api/chat', authenticateToken, requirePermission('chat_ai'), aiGuard.m
   }
 
   const abortController = new AbortController();
-  req.on('close', () => abortController.abort());
+  // S336：断开判定挂响应 close。路由前有异步 middleware，进入 handler 时请求侧 close
+  // 已触发过，req.on('close') 之后不会再收到断开通知；正常 done 后 res.end() 引起的
+  // close 由 !res.writableEnded 排除，不得误触发 abort。
+  res.once('close', () => {
+    if (!res.writableEnded) abortController.abort();
+  });
 
   try {
     const snippets = await buildRagContext({ message, categoryId, problemId });
@@ -1324,7 +1329,8 @@ app.post('/api/chat', authenticateToken, requirePermission('chat_ai'), aiGuard.m
       promptTokens,
     });
     const errorMsg = isTimeout ? 'Stream idle timeout' : (error?.message || String(error));
-    if (!res.writableEnded) {
+    // S336：客户端已断开（socket destroyed）时不得再向已关闭的响应写 SSE。
+    if (!res.writableEnded && !res.destroyed) {
       sendSSE(res, { type: 'error', message: errorMsg });
       return res.end();
     }
