@@ -202,8 +202,10 @@ service.interceptors.response.use(
       message: 'http_error',
     });
 
-    // HTTP 401：清本地会话与 GET 缓存，必要时导航到登录页（动态 import 避免与 user store 静态环依）
-    if (error?.response?.status === 401) {
+    // HTTP 401 或凭证失效 403（后端对无效/过期 JWT 返回 403 Invalid or expired token）：
+    // 清本地会话与 GET 缓存，必要时导航到登录页；权限不足 403 不退出（动态 import 避免与 user store 静态环依）
+    const isInvalidToken403 = error?.response?.status === 403 && error?.response?.data?.message === 'Invalid or expired token'
+    if (error?.response?.status === 401 || isInvalidToken403) {
       localStorage.removeItem('token');
       localStorage.removeItem('user_profile');
       clearCache();
