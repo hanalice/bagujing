@@ -1,5 +1,5 @@
 /**
- * S22：axios 响应 401 清会话并导航登录；403 / 网络错误不清（docs/test_cases.md §4.9）
+ * S22：axios 响应 401 清会话并导航登录；权限 403 / 网络错误不清，凭证失效 403 同样清会话（docs/test_cases.md AC-AUTH-05）
  */
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -33,7 +33,7 @@ import { useUserStore } from '@/stores/user'
 const SRC_DIR = dirname(fileURLToPath(import.meta.url))
 
 /** 构造 axios adapter：按 status 拒答；status 为 null 表示无 response 的网络错误。 */
-const makeErrorAdapter = (status: number | null): AxiosAdapter => {
+const makeErrorAdapter = (status: number | null, message?: string): AxiosAdapter => {
   return async (config: InternalAxiosRequestConfig) => {
     if (status === null) {
       const err: Record<string, unknown> = {
@@ -50,7 +50,7 @@ const makeErrorAdapter = (status: number | null): AxiosAdapter => {
       config,
       response: {
         status,
-        data: { code: status, message: status === 401 ? 'Unauthorized' : 'Forbidden' },
+        data: { code: status, message: message ?? (status === 401 ? 'Unauthorized' : 'Forbidden') },
         headers: {},
         config,
         statusText: '',
@@ -144,6 +144,32 @@ describe('S22 request 401 清会话 (request.auth-401)', () => {
     service.defaults.adapter = makeErrorAdapter(403)
 
     await expect(service.get('/user/profile')).rejects.toBeTruthy()
+
+    expect(localStorage.getItem('token')).toBe('jwt-stale-s22')
+    expect(localStorage.getItem('user_profile')).toContain('alice')
+    expect(routerPush).not.toHaveBeenCalled()
+    expect(routerReplace).not.toHaveBeenCalled()
+  })
+
+  it('UT-FE-401-13: 直接打开域名 / 时凭证失效 403（Invalid or expired token）清会话并导航登录', async () => {
+    seedStaleSession()
+    routerState.path = '/'
+    service.defaults.adapter = makeErrorAdapter(403, 'Invalid or expired token')
+
+    await expect(service.get('/category-groups')).rejects.toBeTruthy()
+
+    expect(localStorage.getItem('token')).toBeNull()
+    expect(localStorage.getItem('user_profile')).toBeNull()
+    expect(routerPush).toHaveBeenCalledTimes(1)
+    expect(routerPush.mock.calls[0]?.[0]).toBe('/login')
+  })
+
+  it('UT-FE-401-14: 权限不足 403（Permission required）不清 token、不导航', async () => {
+    seedStaleSession()
+    routerState.path = '/'
+    service.defaults.adapter = makeErrorAdapter(403, "Permission 'study' required")
+
+    await expect(service.get('/categories')).rejects.toBeTruthy()
 
     expect(localStorage.getItem('token')).toBe('jwt-stale-s22')
     expect(localStorage.getItem('user_profile')).toContain('alice')
