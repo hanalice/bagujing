@@ -168,8 +168,11 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S336 | fix | scan | auto | done | 270 | high | chat 客户端中途断开时中止上游流（断开判定改挂响应 close，审计记 client_abort） |
 | S337 | fix | scan | auto | todo | 280 | high | generate 结构化解析再试路径：配额与审计计入两次上游调用，第二次熔断不全额回补 |
 | S338 | fix | scan | auto | todo | 290 | high | AI 路由 5xx 响应与 chat SSE 错误事件不再回传内部异常原文（明确 4xx 文案不变） |
-| S340 | fix | scan | assist | todo | 300 | low | 文档对齐：`AI_JWT_SECRET` 在服务端进程内不生效（换票票与登录票同用 `JWT_SECRET`），部署文档 §3 与 example 说明改为如实 |
+| S340 | fix | scan | auto | todo | 300 | low | 文档对齐：`AI_JWT_SECRET` 在服务端进程内不生效（换票票与登录票同用 `JWT_SECRET`），部署文档 §3 与 example 说明改为如实 |
 | S339 | fix | scan | auto | todo | 310 | high | 生产未配置或仍为仓库占位值的 `JWT_SECRET` / `AI_CLIENT_CREDENTIALS` 时拒绝启动；非生产只告警 |
+| S341 | fix | scan | auto | todo | 320 | high | generate 客户端中途断开时中止上游调用（断开判定挂响应 close，审计记 client_abort） |
+| S342 | fix | scan | auto | todo | 330 | high | 解析三字段入库前服务端去掉 script 标签片段，保留 Markdown 原文形态 |
+| S343 | fix | scan | assist | todo | 340 | high | 助教 chat fetch URL 与 axios / 换票同一套 VITE_API_BASE_URL 拼接 |
 
 
 ---
@@ -698,7 +701,7 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 
 ### S340
 
-分级 `assist`：契约可冻，但本周 auto 新增已达 3 条上限；下周周扫或拆条可直接升 `auto`+`low`。
+周扫描将本项由 `assist` 升为 `auto`+`low`（契约此前已冻）。
 
 - **做**：只改文档与示例注释：`docs/deployment-and-operations.md` §3 的 `AI_JWT_SECRET` 行、`backend/.env.example` 对应注释、`docs/deploy-aliyun-ecs.md` 生成密钥一句，如实写明——服务端以 `JWT_SECRET` 注入 Guard，换票 JWT 与登录票同用 `JWT_SECRET` 签发和校验，`AI_JWT_SECRET` 仅在单独调用 `createAiGuard` 且未注入密钥时才会读取，常规部署无需配置。E17 风格只读单测锁该说明出现，既有 §3 键名断言不破。
 - **不做**：改 `ai-guard.js` / `server-express.js` 的取值顺序；删除 `AI_JWT_SECRET` 键（E17 仍要求表中名在代码出现）；改 `scripts/ecs-bootstrap.sh`；涉及 **S339** 的启动校验。
@@ -711,6 +714,26 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 - **做**：在真正 `listen` 之前校验 `JWT_SECRET` 与 `AI_CLIENT_CREDENTIALS`。`NODE_ENV=production` 时，任一项未配置、去空白后为空、或仍为仓库占位值，则打印不含密钥原文的 error 并非零退出，不得开始监听。占位值至少包括：`JWT_SECRET` 的 `bagujing-secret-2026`、`CHANGE_ME_JWT_SECRET`；`AI_CLIENT_CREDENTIALS` 的 `web:change_me`、`web:CHANGE_ME_CLIENT_SECRET`。非生产同样检查，但只 `console.error` 告警，继续沿用现有代码回落默认值。`BAGUJING_SKIP_LISTEN=1` 的单测导入不得因缺密钥退出。单测 `it()` 标题含用例 ID：production + 缺 `JWT_SECRET` → 不 listen 且退出码非 0；production + `JWT_SECRET=bagujing-secret-2026` → 同上；production + `AI_CLIENT_CREDENTIALS=web:change_me` → 同上；production + 两项均为非占位值 → 可进入 listen；非 production + 缺项或占位 → 有 error 日志且不因本校验退出。可同步 `docs/deployment-and-operations.md`、`docs/security-ai-guard.md`、`docs/test_cases.md`。
 - **不做**：改非生产回落默认值本身；把 `AI_JWT_SECRET` 纳入本项启动校验（属 **S340** 文档面）；把真实生产密钥写入仓库；改 HMAC / 登录票签发校验语义；改 `scripts/deploy-ecs.sh` 现有 `CHANGE_ME_` 发版拦截（可 residual）；在日志或响应中打印密钥原文。
 - **residual**：合入前由运维确认生产 env 已配齐非占位值，否则发版后进程会起不来。`deploy-ecs.sh` 仍只拦 `CHANGE_ME_`，不拦 `bagujing-secret-2026` / `web:change_me`，另条。
+
+### S341
+
+- **做**：`POST /api/problems/:id/answer/generate` 在触达上游的路径上创建 `AbortController`，监听响应 `res` 的 `close`，且仅当 `!res.writableEnded` 时 `abort()`（对齐 **S336**：不得用进入 handler 后不会再通知的 `req.on('close')`）。该 `signal` 传入本次 generation 的 `invoke`（含 D11 重试与 D21 主备各次调用）。客户端断开后不得再入库、不得再写 JSON；审计 `reason === 'client_abort'`，`upstreamReached` 按是否已发出上游调用结算（沿用 A4/C51）。正常返回 JSON 后 `res.end`/`writableEnded` 引起的 close 不得误 abort。单测 `it()` 标题含用例 ID：真实 `http` 监听临时端口、经过与生产同序的异步 middleware；上游桩挂起直至 `signal`；客户端在收到响应前断开 → 桩 `signal.aborted === true`，审计 `reason === 'client_abort'`，库内 `answer` 保持请求前快照；正常读完 200 → 桩 signal 未被 abort，`reason === 'generated_answer'`（或缓存命中路径不创建无意义 abort）。可同步 `docs/test_cases.md`。
+- **不做**：改 chat 断开判定（**S336** 已合入）；改 generate 的 JSON 三字段协议、D11 重试次数、D21 切备用条件、D12 熔断；改前端 `ProblemItem.vue` 取消语义以外的展示。
+- **residual**：网关若不认 abort，上游仍可能跑完，结算仍按已触达上游。chat 路径本项不改。
+
+### S342
+
+- **做**：`answer/generate` 在 `parseGeneratedAnswerJson` 成功之后、`serializeStructuredAnswer` / `upsertProblemAnswerById` 之前，对 `summary`、每个 `keyPoints[]`、`nextStep` 做服务端清洗：去掉 `<script` / `</script` 标签片段（大小写不敏感），**不得**把三字段当整篇 HTML 交给 `html-sanitizer.js` 白名单重写，也不得改写合法 Markdown（围栏代码、`**加粗**`、列表）。清洗后若 `summary` 或 `nextStep` 去空白为空，按结构化失败处理：HTTP 502、`reason === 'invalid_structured_answer'`、不入库。`cached_answer` 命中路径不回填旧行。单测 `it()` 标题含用例 ID：mock 上游返回合法三字段且 `summary` 含 script 标签片段 → HTTP 200，库内 JSON 解析后三字段均不含该标签片段，Markdown 夹具原文保留；清洗后结论变空 → 502 且库内保持请求前快照。可同步 `docs/test_cases.md`。
+- **不做**：改前端 DOMPurify / Markdown 管线（C42/S20/S335）；放宽任何白名单；改 C41 三字段 schema；批量改写库内旧 HTML 或旧 JSON；把 B21 的整篇 HTML 消毒重新套回 JSON 入库。
+- **residual**：展示层仍靠前端消毒。存量已入库 JSON 不回填。公开表不写利用步骤。
+
+### S343
+
+分级 `assist`：契约可冻，但本周 auto 新增已达 3 条上限；下周周扫或拆条可直接升 `auto`+`high`。
+
+- **做**：`frontend/src/views/AiAssistant.vue` 的 `streamChat` 不再写死 `fetch('/api/chat')`。请求 URL 与 axios `baseURL`、换票 `getApiBase()` 同一套：`VITE_API_BASE_URL` 未设或空串时回退 `/api`，再拼 chat 路径，默认完整 URL 仍为 `/api/chat`，禁止拼出 `/api/api/chat`。HMAC 签名 path 仍为 Express `req.path` 的 `/api/chat`（对齐 B33/S7），不得改成相对 `/chat`。Vitest `it()` 标题含用例 ID：未设 base 时发出的 URL pathname 为 `/api/chat`；`VITE_API_BASE_URL` 为绝对地址（如 `http://127.0.0.1:9/api`）时 fetch URL 以该 base 为前缀且 pathname 仍以 `/api/chat` 结尾；既有 HMAC 六头与页头用例不破。可同步 `docs/test_cases.md`。
+- **不做**：改 HMAC 算法或六头集合；改 `POST /api/chat` 后端路由；改 generate 的 axios 路径；改 `VITE_API_BASE_URL` 的仓库默认值。
+- **residual**：生产同源 `/api` 反代时行为与现在一致。chat 请求仍走 `fetch` 而非 axios，本项只对齐 URL 拼接。
 
 ## 修订记录
 
@@ -845,3 +868,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-27 | F2421 完成：审计排行本机挂载包装 audit-reason-rank-mount.sh：调 F23 壳，业务 backlog 提案就地本地提交（不 push）；预先脏则不跑、提交失败还原（不注册定时任务）（PR #164 已合入） |
 | 2026-12-27 | S336 旁路待手合：chat 客户端中途断开时中止上游流（断开判定改挂响应 close，审计记 client_abort）（risk=high Draft） |
 | 2026-12-27 | S336 完成：chat 客户端中途断开时中止上游流（断开判定改挂响应 close，审计记 client_abort）（PR #165 已合入） |
+| 2026-12-27 | 周扫描：S340 升为 auto+low（契约已冻）；新增 auto S341（generate 客户端断开中止上游）、S342（解析三字段入库前去掉 script 标签片段），均 risk=high；assist S343（助教 chat fetch URL 对齐 VITE_API_BASE_URL，超本周 auto 限额）；待决表仍空；无逾期待决；S337/S338/S339 保持 auto+todo |
