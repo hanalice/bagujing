@@ -763,11 +763,90 @@ const buildRagContext = async ({ message, categoryId, problemId }) => {
   return snippets.slice(0, RAG_TOP_K);
 };
 
+/**
+ * S337：判定上游 usage 是否具备 finalize 可回写的 prompt/completion 双字段。
+ * @param {unknown} usage
+ * @returns {boolean}
+ */
+function generateUsageHasDualFields(usage) {
+  if (!usage || typeof usage !== 'object') return false;
+  const promptRaw = Number(usage.prompt_tokens);
+  const completionRaw = Number(usage.completion_tokens);
+  return Number.isFinite(promptRaw) && promptRaw >= 0
+    && Number.isFinite(completionRaw) && completionRaw >= 0;
+}
+
+/**
+ * S337：两次上游都带 usage 双字段时相加；任一次缺失返回 undefined，由 finalize 走估算。
+ * @param {unknown} firstUsage
+ * @param {unknown} secondUsage
+ * @returns {{ prompt_tokens: number, completion_tokens: number } | undefined}
+ */
+function sumGenerateUsage(firstUsage, secondUsage) {
+  if (!generateUsageHasDualFields(firstUsage) || !generateUsageHasDualFields(secondUsage)) {
+    return undefined;
+  }
+  return {
+    prompt_tokens: Math.ceil(Number(firstUsage.prompt_tokens)) + Math.ceil(Number(secondUsage.prompt_tokens)),
+    completion_tokens: Math.ceil(Number(firstUsage.completion_tokens)) + Math.ceil(Number(secondUsage.completion_tokens)),
+  };
+}
+
+/**
+ * S337：解析再试路径传给 finalize 的用量。
+ * 两次都返回且都有 usage → 之和；任一次缺 usage → 估算（prompt 按已返回次数计，completion 计入已返回正文）。
+ * 仅第一次返回（第二次熔断/异常）→ 按第一次用量结算。
+ * @param {{
+ *   firstUsage: unknown,
+ *   firstRaw: string,
+ *   secondUsage?: unknown,
+ *   secondRaw?: string,
+ *   secondReturned: boolean,
+ *   promptTokens: number | undefined,
+ * }} input
+ * @returns {{ usage: unknown, promptTokens: number | undefined, completionText?: string }}
+ */
+function settleParseRetryUsage({
+  firstUsage,
+  firstRaw,
+  secondUsage,
+  secondRaw = '',
+  secondReturned,
+  promptTokens,
+}) {
+  if (!secondReturned) {
+    if (generateUsageHasDualFields(firstUsage)) {
+      return { usage: firstUsage, promptTokens };
+    }
+    return {
+      usage: undefined,
+      promptTokens,
+      completionText: String(firstRaw ?? ''),
+    };
+  }
+  const summed = sumGenerateUsage(firstUsage, secondUsage);
+  if (summed) {
+    return { usage: summed, promptTokens };
+  }
+  const once = Number.isFinite(Number(promptTokens)) ? Number(promptTokens) : 0;
+  return {
+    usage: undefined,
+    promptTokens: once * 2,
+    completionText: `${String(firstRaw ?? '')}${String(secondRaw ?? '')}`,
+  };
+}
+
 app.post('/api/problems/:id/answer/generate', authenticateToken, requirePermission('study'), aiGuard.middleware, asyncHandler(async (req, res) => {
   const guardContext = req.aiGuard;
   let finalized = false;
   let upstreamReached = false;
   let promptTokens;
+  // S337：再试路径上第一次已返回的正文/usage，供第二次熔断或外层异常按实结算。
+  const parseRetryLedger = {
+    firstSettled: false,
+    firstRaw: '',
+    firstUsage: undefined,
+  };
   const finalizeGuard = async (payload) => {
     if (!guardContext || finalized) return;
     finalized = true;
@@ -1017,18 +1096,12 @@ app.post('/api/problems/:id/answer/generate', authenticateToken, requirePermissi
       return String(response?.content ?? '');
     };
 
-    // 处理熔断 open：503；其它错误上抛由外层 catch。
+    // 处理熔断 open：交由调用方 finalize（首次未触达 / 再试已触达口径不同）；其它错误上抛由外层 catch。
     const awaitGenerateInvoke = async () => {
       try {
         return await invokeGenerateUpstream();
       } catch (error) {
         if (isCircuitOpenError(error)) {
-          await finalizeGuard({
-            status: 'error',
-            reason: 'circuit_open',
-            upstreamReached: false,
-            promptTokens,
-          });
           return { circuitOpen: true, error };
         }
         throw error;
@@ -1037,6 +1110,12 @@ app.post('/api/problems/:id/answer/generate', authenticateToken, requirePermissi
 
     let invokeResult = await awaitGenerateInvoke();
     if (invokeResult?.circuitOpen) {
+      await finalizeGuard({
+        status: 'error',
+        reason: 'circuit_open',
+        upstreamReached: false,
+        promptTokens,
+      });
       return res.status(503).json({
         code: 503,
         message: invokeResult.error.message || 'Upstream circuit is open',
@@ -1048,11 +1127,30 @@ app.post('/api/problems/:id/answer/generate', authenticateToken, requirePermissi
     let upstreamUsage = extractUpstreamUsage(response);
     let answerRaw = extractAnswerRaw(response);
     let parsed = parseGeneratedAnswerJson(answerRaw);
+    let parseRetryBill = null;
 
     // S25：首次有正文但结构化解析失败 → 同请求再试上游 1 次（不占用/扩大 D11 429/5xx 预算）
     if (!parsed.ok) {
+      parseRetryLedger.firstSettled = true;
+      parseRetryLedger.firstRaw = answerRaw;
+      parseRetryLedger.firstUsage = upstreamUsage;
       invokeResult = await awaitGenerateInvoke();
       if (invokeResult?.circuitOpen) {
+        // S337：第一次已触达上游，第二次熔断不得全额回补，按第一次用量结算。
+        const retryBill = settleParseRetryUsage({
+          firstUsage: parseRetryLedger.firstUsage,
+          firstRaw: parseRetryLedger.firstRaw,
+          secondReturned: false,
+          promptTokens,
+        });
+        await finalizeGuard({
+          status: 'error',
+          reason: 'circuit_open',
+          upstreamReached: true,
+          usage: retryBill.usage,
+          promptTokens: retryBill.promptTokens,
+          ...(retryBill.completionText != null ? { completionText: retryBill.completionText } : {}),
+        });
         return res.status(503).json({
           code: 503,
           message: invokeResult.error.message || 'Upstream circuit is open',
@@ -1063,15 +1161,24 @@ app.post('/api/problems/:id/answer/generate', authenticateToken, requirePermissi
       upstreamUsage = extractUpstreamUsage(response);
       answerRaw = extractAnswerRaw(response);
       parsed = parseGeneratedAnswerJson(answerRaw);
+      parseRetryBill = settleParseRetryUsage({
+        firstUsage: parseRetryLedger.firstUsage,
+        firstRaw: parseRetryLedger.firstRaw,
+        secondUsage: upstreamUsage,
+        secondRaw: answerRaw,
+        secondReturned: true,
+        promptTokens,
+      });
     }
 
     if (!parsed.ok) {
       await finalizeGuard({
         status: 'error',
         reason: 'invalid_structured_answer',
-        promptTokens,
+        promptTokens: parseRetryBill ? parseRetryBill.promptTokens : promptTokens,
         upstreamReached: true,
-        usage: upstreamUsage,
+        usage: parseRetryBill ? parseRetryBill.usage : upstreamUsage,
+        ...(parseRetryBill?.completionText != null ? { completionText: parseRetryBill.completionText } : {}),
       });
       return res.status(502).json({
         code: 502,
@@ -1108,10 +1215,10 @@ app.post('/api/problems/:id/answer/generate', authenticateToken, requirePermissi
     await finalizeGuard({
       status: 'ok',
       reason: 'generated_answer',
-      completionText: answerJson,
+      completionText: parseRetryBill?.completionText ?? answerJson,
       upstreamStatus: 200,
-      promptTokens,
-      usage: upstreamUsage,
+      promptTokens: parseRetryBill ? parseRetryBill.promptTokens : promptTokens,
+      usage: parseRetryBill ? parseRetryBill.usage : upstreamUsage,
     });
 
     return res.json({
@@ -1127,7 +1234,25 @@ app.post('/api/problems/:id/answer/generate', authenticateToken, requirePermissi
       message: 'success',
     });
   } catch (error) {
-    await finalizeGuard({ status: 'error', reason: 'server_error', upstreamReached, promptTokens });
+    // S337：再试阶段第二次抛错时计入第一次已发生的上游用量，不得当未触达处理。
+    if (parseRetryLedger.firstSettled) {
+      const retryBill = settleParseRetryUsage({
+        firstUsage: parseRetryLedger.firstUsage,
+        firstRaw: parseRetryLedger.firstRaw,
+        secondReturned: false,
+        promptTokens,
+      });
+      await finalizeGuard({
+        status: 'error',
+        reason: 'server_error',
+        upstreamReached: true,
+        usage: retryBill.usage,
+        promptTokens: retryBill.promptTokens,
+        ...(retryBill.completionText != null ? { completionText: retryBill.completionText } : {}),
+      });
+    } else {
+      await finalizeGuard({ status: 'error', reason: 'server_error', upstreamReached, promptTokens });
+    }
     return res.status(500).json({ code: 500, message: error.message });
   }
 }));
