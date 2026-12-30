@@ -1253,7 +1253,10 @@ app.post('/api/problems/:id/answer/generate', authenticateToken, requirePermissi
     } else {
       await finalizeGuard({ status: 'error', reason: 'server_error', upstreamReached, promptTokens });
     }
-    return res.status(500).json({ code: 500, message: error.message });
+    // S338：5xx 不回传内部异常原文；原文只进服务端日志。
+    const requestId = res.getHeader('X-Request-Id') || '-';
+    console.error(`[${requestId}]`, error);
+    return res.status(500).json({ code: 500, message: 'AI service temporarily unavailable' });
   }
 }));
 
@@ -1439,7 +1442,6 @@ app.post('/api/chat', authenticateToken, requirePermission('chat_ai'), aiGuard.m
     sendSSE(res, { type: 'done' });
     return res.end();
   } catch (error) {
-    const isTimeout = error?.message === 'SSE idle timeout';
     const isAborted = abortController.signal.aborted;
     if (upstreamReached && !isCircuitOpenError(error)) {
       getUpstreamCircuit().recordFailure();
@@ -1453,7 +1455,12 @@ app.post('/api/chat', authenticateToken, requirePermission('chat_ai'), aiGuard.m
       upstreamReached,
       promptTokens,
     });
-    const errorMsg = isTimeout ? 'Stream idle timeout' : (error?.message || String(error));
+    // S338：空闲超时保持既有文案，其余 5xx/SSE 错误用固定文案，不回传异常原文。
+    const requestId = res.getHeader('X-Request-Id') || '-';
+    console.error(`[${requestId}]`, error);
+    const errorMsg = failure.reason === 'sse_idle_timeout'
+      ? 'Stream idle timeout'
+      : 'AI service temporarily unavailable';
     // S336：客户端已断开（socket destroyed）时不得再向已关闭的响应写 SSE。
     if (!res.writableEnded && !res.destroyed) {
       sendSSE(res, { type: 'error', message: errorMsg });
@@ -1470,9 +1477,13 @@ app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
 
   const status = Number(error?.status || error?.statusCode) || 500;
+  // S338：≥500 统一 Internal Server Error；<500 保持现有 message 行为。
+  const message = status >= 500
+    ? 'Internal Server Error'
+    : (error?.message || 'Internal Server Error');
   return res.status(status).json({
     code: status,
-    message: error?.message || 'Internal Server Error'
+    message,
   });
 });
 
