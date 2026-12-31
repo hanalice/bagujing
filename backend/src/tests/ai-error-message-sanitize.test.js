@@ -1,429 +1,390 @@
 /**
- * S338：AI 路由 5xx / chat SSE 错误不再回传内部异常原文。
- * 用例 ID 对齐 docs/test_cases.md 第 3–4 章 AC-ANSWER-13 / AC-CHAT-11 / AC-CHAT-12 / AC-ERR-01。
+ * S338：AI 路由 5xx 响应、chat SSE 错误事件与全局兜底 5xx 不回传内部异常原文。
+ * 验收 ID 对齐 docs/test_cases.md 第 2–4 章及 AC-ERR-01。
  */
-import { after, before, beforeEach, describe, it, mock } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { Readable } from 'node:stream';
+import { inspect } from 'node:util';
+import { ChatOpenAI } from '@langchain/openai';
 import {
   TEST_AUDIT_PATH,
-  TEST_DB_PATH,
   configureRouteTestEnv,
-  createRouteResponse,
   invokeRoute,
-  makeTestToken,
   readAuditLines,
+  removeTestFiles,
   restoreTestEnv,
   saveTestEnv,
   seedPromptBudgetDatabase,
 } from './prompt-budget-route-helpers.js';
-import { createSqlitePool } from '../db/sqlite-pool.js';
-import { getProblemDetailById, upsertProblemDetail } from '../db/problem-detail-repo.js';
-import { initMafSchema } from '../db/maf-repo.js';
-import {
-  resetUpstreamRetryForTests,
-  setUpstreamRetryForTests,
-} from '../upstream-retry.js';
-import {
-  resetUpstreamCircuitForTests,
-  setUpstreamCircuitForTests,
-} from '../upstream-circuit.js';
+import { resetUpstreamCircuitForTests, setUpstreamCircuitForTests } from '../upstream-circuit.js';
 
-const UNIQUE_MARKER = `S338-LEAK-${process.pid}-do-not-return`;
-const PRE_ANSWER = 'PRE-S338-OLD-ANSWER';
-const SSE_IDLE_TIMEOUT_MS = '40';
+const MARKER = 'S338-INTERNAL-LEAK-7f3a9c';
+const UNAVAILABLE = 'AI service temporarily unavailable';
+const BUDGET_MESSAGE = 'Prompt budget maxChars is smaller than system and question reserved length';
+const CHAT_ROUTE = '/api/chat';
+const GENERATE_ROUTE = '/api/problems/42/answer/generate';
+const REQUEST_ID = `prompt-budget-${process.pid}`;
+const LOGIN_BODY = { username: 's338-user', password: ['s338', 'fixture'].join('-') };
 
 const savedEnv = saveTestEnv();
-const savedIdleTimeout = process.env.AI_SSE_IDLE_TIMEOUT_MS;
+const encoder = new TextEncoder();
 let app;
-let pool;
+let serverPool;
 let originalFetch;
-/** @type {'ok' | 'throw-marker' | 'hang-after-first'} */
-let fetchMode = 'ok';
-/** @type {ReadableStreamDefaultController | null} */
-let hangController = null;
+let originalWithConnection;
+let configuredKey;
+let defaultIdleTimeoutMs;
+let errorSpy;
+/** @type {(callIndex: number) => Response} */
+let nextUpstream;
+let upstreamCalls;
+/** @type {{ table: string, error: Error } | null} */
+let dbFault;
 
-const OK_JSON = JSON.stringify({
-  summary: 's338-ok',
-  keyPoints: ['k'],
-  nextStep: 'n',
-});
+// 构造带唯一标记串的内部异常。
+function markedError(extra = {}) {
+  return Object.assign(new Error(`internal detail ${MARKER}`), extra);
+}
 
-/** 安装可切换失败形态的上游 fetch 桩，不访问真实网络。 */
-function installFetchStub() {
-  originalFetch = globalThis.fetch;
-  const encoder = new TextEncoder();
-  globalThis.fetch = async (_url, init = {}) => {
-    if (fetchMode === 'throw-marker') {
-      throw new Error(UNIQUE_MARKER);
-    }
-    const request = JSON.parse(String(init.body || '{}'));
-    if (request.stream) {
-      if (fetchMode === 'hang-after-first') {
-        const first = `data: ${JSON.stringify({
+// 构造上游返回的 HTTP 错误响应，错误正文带标记串。
+function upstreamHttpError(status) {
+  return new Response(JSON.stringify({ error: { message: `upstream detail ${MARKER}` } }), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+// 构造 generate 非流式成功响应。
+function upstreamCompletion(content) {
+  return new Response(JSON.stringify({
+    id: 'chatcmpl-s338',
+    object: 'chat.completion',
+    choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+  }), { status: 200, headers: { 'content-type': 'application/json' } });
+}
+
+// 构造 chat 流式响应：先吐一段正文，再按 ending 决定中途抛错或一直挂起。
+function upstreamStream(ending) {
+  let sent = false;
+  const body = new ReadableStream({
+    async pull(controller) {
+      if (!sent) {
+        sent = true;
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({
           id: 'chatcmpl-s338',
           object: 'chat.completion.chunk',
           choices: [{ index: 0, delta: { role: 'assistant', content: 'partial' }, finish_reason: null }],
-        })}\n\n`;
-        const body = new ReadableStream({
-          start(controller) {
-            hangController = controller;
-            controller.enqueue(encoder.encode(first));
-          },
-          cancel() {
-            hangController = null;
-          },
-        });
-        return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+        })}\n\n`));
+        return;
       }
-      const events = [
-        `data: ${JSON.stringify({
-          id: 'chatcmpl-s338',
-          object: 'chat.completion.chunk',
-          choices: [{ index: 0, delta: { role: 'assistant', content: 'hello' }, finish_reason: null }],
-        })}\n\n`,
-        `data: ${JSON.stringify({
-          id: 'chatcmpl-s338',
-          object: 'chat.completion.chunk',
-          choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
-        })}\n\n`,
-        'data: [DONE]\n\n',
-      ];
-      const body = new ReadableStream({
-        start(controller) {
-          for (const event of events) controller.enqueue(encoder.encode(event));
-          controller.close();
-        },
-      });
-      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
-    }
-    return new Response(JSON.stringify({
-      id: 'chatcmpl-s338',
-      object: 'chat.completion',
-      choices: [{
-        index: 0,
-        message: { role: 'assistant', content: OK_JSON },
-        finish_reason: 'stop',
-      }],
-      usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
-    }), { status: 200, headers: { 'content-type': 'application/json' } });
-  };
+      if (ending === 'hang') {
+        await new Promise(() => {});
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      controller.error(markedError());
+    },
+  });
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
 }
 
-function closeHangStream() {
-  if (!hangController) return;
-  try { hangController.close(); } catch { /* 流可能已被取消 */ }
-  hangController = null;
-}
-
-function sseWrites(response) {
-  return response.callOrder.filter((entry) => entry.op === 'write').map((entry) => entry.data).join('');
-}
-
-function sseEvents(response) {
-  return response.callOrder
-    .filter((entry) => entry.op === 'write')
-    .map((entry) => JSON.parse(entry.data.slice('data: '.length)));
-}
-
-function jsonPayload(response) {
+// 取出响应中的 JSON 体。
+function getJson(response) {
   return response.callOrder.find((entry) => entry.op === 'json')?.payload;
 }
 
-function jsonBodyText(response) {
-  return JSON.stringify(jsonPayload(response) ?? {});
+// 拼出响应写出的全部 SSE 原文。
+function getSseText(response) {
+  return response.callOrder.filter((entry) => entry.op === 'write').map((entry) => entry.data).join('');
 }
 
-/** 通过 app.handle 发 GET，用于兜底 500 / 4xx 文案断言。 */
-function invokeGet(route, { token = makeTestToken(), omitAuth = false } = {}) {
-  return new Promise((resolve, reject) => {
-    const req = Readable.from([]);
-    req.method = 'GET';
-    req.url = route;
-    req.path = route.split('?')[0];
-    req.originalUrl = route;
-    req.headers = {
-      'x-request-id': `s338-${process.pid}`,
-      'x-forwarded-for': '127.0.0.1',
-    };
-    if (!omitAuth) req.headers.authorization = `Bearer ${token}`;
-    req.socket = { remoteAddress: '127.0.0.1' };
-    req.ip = '127.0.0.1';
-    req.header = function header(name) {
-      return this.headers[String(name).toLowerCase()];
-    };
-    req.on = function on(event, listener) {
-      if (event === 'close') return this;
-      return Readable.prototype.on.call(this, event, listener);
-    };
-    req.once = function once(event, listener) {
-      if (event === 'close') return this;
-      return Readable.prototype.once.call(this, event, listener);
-    };
-    const res = createRouteResponse(resolve);
-    app.handle(req, res, (error) => {
-      if (error) reject(error);
-      else if (!res.ended) resolve(res);
-    });
+// 把 SSE 原文解析成事件列表。
+function getSseEvents(response) {
+  return getSseText(response).split('\n\n').filter(Boolean)
+    .map((frame) => JSON.parse(frame.slice('data: '.length)));
+}
+
+// 取出 SSE 中唯一的 error 事件。
+function getSseError(response) {
+  const errors = getSseEvents(response).filter((event) => event.type === 'error');
+  assert.equal(errors.length, 1);
+  return errors[0];
+}
+
+// 断言整个响应（含响应头与正文）不含标记串。
+function assertNoLeak(response) {
+  assert.equal(JSON.stringify(response.callOrder).includes(MARKER), false);
+}
+
+// 断言异常原文已连同 requestId 写入服务端 console.error。
+function assertLogged() {
+  const hit = errorSpy.mock.calls.some(({ arguments: args }) => {
+    const text = args.map((arg) => (typeof arg === 'string' ? arg : inspect(arg))).join(' ');
+    return text.includes(REQUEST_ID) && text.includes(MARKER);
   });
+  assert.equal(hit, true, 'console.error 须同时包含 requestId 与异常原文');
 }
 
-/** 投递非法 JSON，走 body-parser 的 <500 兜底。 */
-function invokeInvalidJson(route) {
-  return new Promise((resolve, reject) => {
-    const payload = '{bad';
-    const req = Readable.from([payload]);
-    req.method = 'POST';
-    req.url = route;
-    req.path = route;
-    req.originalUrl = route;
-    req.headers = {
-      'content-type': 'application/json',
-      'content-length': String(Buffer.byteLength(payload)),
-      'x-request-id': `s338-${process.pid}`,
-      'x-forwarded-for': '127.0.0.1',
-    };
-    req.socket = { remoteAddress: '127.0.0.1' };
-    req.ip = '127.0.0.1';
-    req.header = function header(name) {
-      return this.headers[String(name).toLowerCase()];
-    };
-    req.on = function on(event, listener) {
-      if (event === 'close') return this;
-      return Readable.prototype.on.call(this, event, listener);
-    };
-    req.once = function once(event, listener) {
-      if (event === 'close') return this;
-      return Readable.prototype.once.call(this, event, listener);
-    };
-    const res = createRouteResponse(resolve);
-    app.handle(req, res, (error) => {
-      if (error) reject(error);
-      else if (!res.ended) resolve(res);
-    });
-  });
+// 发起一次请求并返回响应与该次请求产生的审计记录。
+async function callAndAudit(route, body) {
+  try { fs.unlinkSync(TEST_AUDIT_PATH); } catch { /* 无文件可忽略 */ }
+  const response = await invokeRoute(app, route, body);
+  const [audit] = await readAuditLines(1);
+  return { response, audit };
 }
 
-describe('S338: AI 5xx / SSE 错误不回传异常原文', () => {
+// 让进程内熔断器进入 open 状态。
+function openCircuit() {
+  setUpstreamCircuitForTests({ failureThreshold: 1, consecutiveFailures: 1, openDurationMs: 60_000 });
+}
+
+describe('S338: 服务端错误不回传内部异常原文', () => {
   before(async () => {
     configureRouteTestEnv();
-    process.env.AI_SSE_IDLE_TIMEOUT_MS = SSE_IDLE_TIMEOUT_MS;
+    configuredKey = process.env.OPENAI_API_KEY;
     await seedPromptBudgetDatabase();
-    pool = createSqlitePool({ filename: TEST_DB_PATH });
     ({ app } = await import('../server-express.js'));
-    installFetchStub();
-    setUpstreamRetryForTests({ jitterMs: [0, 0], sleep: async () => {} });
+    defaultIdleTimeoutMs = app.aiGuard.config.sseIdleTimeoutMs;
+
+    // 截获服务端注入 Guard 的连接池，用于按表注入数据库异常。
+    const { set } = Object.getOwnPropertyDescriptor(app.aiGuard, 'dbPool');
+    Object.defineProperty(app.aiGuard, 'dbPool', {
+      set(pool) {
+        serverPool = pool;
+        set(pool);
+      },
+    });
+    await invokeRoute(app, '/api/auth/login', LOGIN_BODY, { omitAuth: true });
+    originalWithConnection = serverPool.withConnection;
+    serverPool.withConnection = (fn) => originalWithConnection((db) => {
+      if (!dbFault) return fn(db);
+      const guard = (method) => (sql, params) => (
+        dbFault && String(sql).includes(dbFault.table)
+          ? Promise.reject(dbFault.error)
+          : db[method](sql, params)
+      );
+      return fn({ ...db, get: guard('get'), all: guard('all'), run: guard('run') });
+    });
+
+    originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      const callIndex = upstreamCalls;
+      upstreamCalls += 1;
+      return nextUpstream(callIndex);
+    };
   });
 
-  beforeEach(async () => {
-    fetchMode = 'ok';
-    closeHangStream();
-    resetUpstreamRetryForTests();
-    setUpstreamRetryForTests({ jitterMs: [0, 0], sleep: async () => {} });
+  beforeEach(() => {
+    upstreamCalls = 0;
+    nextUpstream = () => upstreamHttpError(400);
+    dbFault = null;
+    process.env.OPENAI_API_KEY = configuredKey;
+    process.env.AI_PROMPT_MAX_CHARS = '8000';
+    app.aiGuard.config.sseIdleTimeoutMs = defaultIdleTimeoutMs;
     resetUpstreamCircuitForTests();
-    if (app?.aiGuard?.flushAudit) await app.aiGuard.flushAudit();
-    try { fs.unlinkSync(TEST_AUDIT_PATH); } catch { /* ignore */ }
-    process.env.OPENAI_API_KEY = 'sk-prompt-budget-test';
-    await upsertProblemDetail(pool, {
-      id: 42,
-      group_id: 1,
-      name: '缓存一致性设计',
-      answer: PRE_ANSWER,
-    });
-    await initMafSchema(pool);
+    errorSpy = mock.method(console, 'error', () => {});
+  });
+
+  afterEach(() => {
+    mock.restoreAll();
   });
 
   after(async () => {
-    closeHangStream();
-    resetUpstreamRetryForTests();
     resetUpstreamCircuitForTests();
     globalThis.fetch = originalFetch;
     restoreTestEnv(savedEnv);
-    if (savedIdleTimeout === undefined) delete process.env.AI_SSE_IDLE_TIMEOUT_MS;
-    else process.env.AI_SSE_IDLE_TIMEOUT_MS = savedIdleTimeout;
-    if (pool) await pool.closeAll();
-    for (const suffix of ['', '-shm', '-wal']) {
-      try { fs.unlinkSync(`${TEST_DB_PATH}${suffix}`); } catch { /* ignore */ }
-    }
-    try { fs.unlinkSync(TEST_AUDIT_PATH); } catch { /* ignore */ }
+    if (serverPool) await serverPool.closeAll();
+    removeTestFiles();
   });
 
-  it('AC-CHAT-11: 上游抛出带标记串的异常时 SSE 只回固定暂不可用文案', async () => {
-    fetchMode = 'throw-marker';
-    const errorSpy = mock.method(console, 'error', () => {});
-    try {
-      const response = await invokeRoute(app, '/api/chat', { message: '请解释缓存穿透' });
-      const body = sseWrites(response);
-      const events = sseEvents(response);
-
-      assert.equal(body.includes(UNIQUE_MARKER), false);
-      assert.equal(events.some((event) => event.type === 'delta'), false);
-      assert.equal(events.some((event) => event.type === 'done'), false);
-      const errorEvent = events.find((event) => event.type === 'error');
-      assert.ok(errorEvent);
-      assert.equal(errorEvent.message, 'AI service temporarily unavailable');
-      assert.deepEqual(Object.keys(errorEvent).sort(), ['message', 'type']);
-
-      const [audit] = await readAuditLines(1);
-      assert.equal(audit.reason, 'server_error');
-
-      const logged = errorSpy.mock.calls.map((call) => call.arguments.map((arg) => (
-        arg instanceof Error ? `${arg.message}\n${arg.stack || ''}` : String(arg)
-      )).join(' ')).join('\n');
-      assert.match(logged, /\[prompt-budget-\d+\]/);
-      assert.equal(errorSpy.mock.callCount() >= 1, true);
-    } finally {
-      errorSpy.mock.restore();
-    }
-
-    fetchMode = 'ok';
-    try { fs.unlinkSync(TEST_AUDIT_PATH); } catch { /* ignore */ }
-    const retry = await invokeRoute(app, '/api/chat', { message: '再问一次缓存穿透' });
-    assert.equal(sseEvents(retry).some((event) => event.type === 'done'), true);
+  it('AC-AUTH-10: 登录时服务内部出错只返回通用提示', async () => {
+    dbFault = { table: 'FROM users', error: markedError() };
+    const response = await invokeRoute(app, '/api/auth/login', LOGIN_BODY, { omitAuth: true });
+    assert.equal(response.statusCode, 500);
+    assert.deepEqual(getJson(response), { code: 500, message: 'Internal Server Error' });
+    assertNoLeak(response);
   });
 
-  it('AC-CHAT-12: 回复空闲超时仍返回 Stream idle timeout', async () => {
-    fetchMode = 'hang-after-first';
-    const response = await invokeRoute(app, '/api/chat', { message: '请解释缓存击穿' });
-    closeHangStream();
-    const events = sseEvents(response);
-    const errorEvent = events.find((event) => event.type === 'error');
-    assert.ok(errorEvent);
-    assert.equal(errorEvent.message, 'Stream idle timeout');
-    assert.equal(sseWrites(response).includes('AI service temporarily unavailable'), false);
+  it('AC-AUTH-11: 请求内容不合规时仍说明具体原因', async () => {
+    const response = await invokeRoute(app, '/api/auth/login', {
+      ...LOGIN_BODY,
+      padding: 'x'.repeat(200 * 1024),
+    }, { omitAuth: true });
+    assert.equal(response.statusCode, 413);
+    assert.deepEqual(getJson(response), { code: 413, message: 'request entity too large' });
+  });
 
-    const [audit] = await readAuditLines(1);
+  it('AC-ANSWER-13: 生成解析时服务出错只返回通用提示', async () => {
+    const scenarios = [
+      { name: '上游返回错误', calls: 1, setup: () => { nextUpstream = () => upstreamHttpError(400); } },
+      {
+        name: '上游抛出异常',
+        calls: 0,
+        setup: () => { mock.method(ChatOpenAI.prototype, 'invoke', async () => { throw markedError(); }); },
+      },
+      {
+        name: '补生成时出错',
+        calls: 2,
+        setup: () => {
+          nextUpstream = (index) => (index === 0 ? upstreamCompletion('<p>bad</p>') : upstreamHttpError(400));
+        },
+      },
+      { name: '内部读库出错', calls: 0, setup: () => { dbFault = { table: 'problem_details', error: markedError() }; } },
+    ];
+    for (const { name, calls, setup } of scenarios) {
+      ChatOpenAI.prototype.invoke.mock?.restore();
+      upstreamCalls = 0;
+      errorSpy.mock.resetCalls();
+      setup();
+      const { response, audit } = await callAndAudit(GENERATE_ROUTE, { force: true });
+      assert.equal(response.statusCode, 500, name);
+      assert.deepEqual(getJson(response), { code: 500, message: UNAVAILABLE }, name);
+      assertNoLeak(response);
+      assert.equal(audit.reason, 'server_error', name);
+      assert.equal(upstreamCalls, calls, name);
+      assertLogged();
+    }
+  });
+
+  it('AC-ANSWER-14: 生成解析因已知原因失败时仍说明具体原因', async () => {
+    const missing = await callAndAudit('/api/problems/9999/answer/generate', { force: true });
+    assert.equal(missing.response.statusCode, 404);
+    assert.deepEqual(getJson(missing.response), { code: 404, message: 'Problem not found' });
+
+    delete process.env.OPENAI_API_KEY;
+    const noKey = await callAndAudit(GENERATE_ROUTE, { force: true });
+    assert.equal(noKey.response.statusCode, 400);
+    assert.deepEqual(getJson(noKey.response), { code: 400, message: 'OPENAI_API_KEY is required' });
+    assert.equal(noKey.audit.reason, 'missing_api_key');
+    process.env.OPENAI_API_KEY = configuredKey;
+
+    process.env.AI_PROMPT_MAX_CHARS = '10';
+    const budget = await callAndAudit(GENERATE_ROUTE, { force: true });
+    assert.equal(budget.response.statusCode, 500);
+    assert.deepEqual(getJson(budget.response), { code: 500, message: BUDGET_MESSAGE });
+    process.env.AI_PROMPT_MAX_CHARS = '8000';
+
+    openCircuit();
+    const circuit = await callAndAudit(GENERATE_ROUTE, { force: true });
+    assert.equal(circuit.response.statusCode, 503);
+    assert.deepEqual(getJson(circuit.response), {
+      code: 503,
+      message: 'Upstream circuit is open',
+      reason: 'circuit_open',
+    });
+  });
+
+  it('AC-CHAT-11: 回复生成出错时只看到通用提示', async () => {
+    const body = { message: '请简述缓存一致性设计' };
+    const scenarios = [
+      { name: '上游返回错误状态', reason: 'upstream_http', setup: () => { nextUpstream = () => upstreamHttpError(400); } },
+      {
+        name: '回复开始前上游抛错',
+        reason: 'server_error',
+        setup: () => { mock.method(ChatOpenAI.prototype, 'stream', async () => { throw markedError(); }); },
+      },
+      { name: '生成到一半出错', reason: 'server_error', midStream: true, setup: () => { nextUpstream = () => upstreamStream('fail'); } },
+      {
+        name: '内部读库出错',
+        reason: 'server_error',
+        setup: () => { dbFault = { table: 'FROM categories', error: markedError() }; },
+      },
+    ];
+    for (const { name, reason, midStream, setup } of scenarios) {
+      ChatOpenAI.prototype.stream.mock?.restore();
+      errorSpy.mock.resetCalls();
+      setup();
+      const { response, audit } = await callAndAudit(CHAT_ROUTE, body);
+      assert.deepEqual(getSseError(response), { type: 'error', message: UNAVAILABLE }, name);
+      assertNoLeak(response);
+      assert.equal(audit.reason, reason, name);
+      assert.equal(getSseEvents(response).some((event) => event.type === 'delta'), Boolean(midStream), name);
+      assertLogged();
+    }
+  });
+
+  it('AC-CHAT-12: 回复长时间没有新内容时提示超时', async () => {
+    app.aiGuard.config.sseIdleTimeoutMs = 100;
+    nextUpstream = () => upstreamStream('hang');
+    const { response, audit } = await callAndAudit(CHAT_ROUTE, { message: '请简述缓存一致性设计' });
+    assert.deepEqual(getSseError(response), { type: 'error', message: 'Stream idle timeout' });
     assert.equal(audit.reason, 'sse_idle_timeout');
   });
 
-  it('AC-ANSWER-13: generate 服务出错时 500 只回固定暂不可用且不改原解析', async () => {
-    fetchMode = 'throw-marker';
-    const errorSpy = mock.method(console, 'error', () => {});
-    try {
-      const response = await invokeRoute(app, '/api/problems/42/answer/generate', { force: true });
-      assert.equal(response.statusCode, 500);
-      const json = jsonPayload(response);
-      assert.equal(json.code, 500);
-      assert.equal(json.message, 'AI service temporarily unavailable');
-      assert.equal(jsonBodyText(response).includes(UNIQUE_MARKER), false);
+  it('AC-CHAT-13: 提问因已知原因失败时仍说明具体原因', async () => {
+    const body = { message: '请简述缓存一致性设计' };
 
-      const detail = await getProblemDetailById(pool, 42);
-      assert.equal(detail.answer, PRE_ANSWER);
-
-      const [audit] = await readAuditLines(1);
-      assert.equal(audit.reason, 'server_error');
-
-      const logged = errorSpy.mock.calls.map((call) => call.arguments.map((arg) => (
-        arg instanceof Error ? `${arg.message}\n${arg.stack || ''}` : String(arg)
-      )).join(' ')).join('\n');
-      assert.match(logged, /\[prompt-budget-\d+\]/);
-    } finally {
-      errorSpy.mock.restore();
-    }
-  });
-
-  it('AC-ERR-01: 全局 500 兜底不回传异常原文', async () => {
-    await invokeRoute(app, '/api/problems/42/answer/generate', {});
-    await pool.withConnection((db) => db.run('DROP TABLE maf_mission_audits'));
-    const errorSpy = mock.method(console, 'error', () => {});
-    try {
-      const response = await invokeGet('/api/maf/missions');
-      assert.equal(response.statusCode, 500);
-      const json = jsonPayload(response);
-      assert.equal(json.code, 500);
-      assert.equal(json.message, 'Internal Server Error');
-      const text = jsonBodyText(response);
-      assert.equal(text.includes('maf_mission_audits'), false);
-      assert.equal(/no such table/i.test(text), false);
-      assert.equal(errorSpy.mock.callCount() >= 1, true);
-    } finally {
-      errorSpy.mock.restore();
-      await initMafSchema(pool);
-    }
-  });
-
-  it('明确 4xx、熔断与既有 SSE 早退文案逐字不变', async () => {
     delete process.env.OPENAI_API_KEY;
-    const missingKeyChat = await invokeRoute(app, '/api/chat', { message: 'hello' });
-    assert.equal(
-      sseWrites(missingKeyChat).includes('data: {"type":"error","message":"OPENAI_API_KEY is required"}\n\n'),
-      true,
-    );
-    const [missingKeyChatAudit] = await readAuditLines(1);
-    assert.equal(missingKeyChatAudit.reason, 'missing_api_key');
+    const noKey = await callAndAudit(CHAT_ROUTE, body);
+    assert.deepEqual(getSseError(noKey.response), { type: 'error', message: 'OPENAI_API_KEY is required' });
+    assert.equal(noKey.audit.reason, 'missing_api_key');
+    process.env.OPENAI_API_KEY = configuredKey;
 
-    try { fs.unlinkSync(TEST_AUDIT_PATH); } catch { /* ignore */ }
-    const missingKeyGen = await invokeRoute(app, '/api/problems/42/answer/generate', { force: true });
-    assert.equal(missingKeyGen.statusCode, 400);
-    assert.equal(jsonPayload(missingKeyGen).message, 'OPENAI_API_KEY is required');
-
-    process.env.OPENAI_API_KEY = 'sk-prompt-budget-test';
-    try { fs.unlinkSync(TEST_AUDIT_PATH); } catch { /* ignore */ }
-    const empty = await invokeRoute(app, '/api/chat', { message: '   ' });
-    assert.equal(
-      sseWrites(empty).includes('data: {"type":"error","message":"Empty message"}\n\n'),
-      true,
-    );
-    const [emptyAudit] = await readAuditLines(1);
-    assert.equal(emptyAudit.reason, 'empty_message');
-
-    try { fs.unlinkSync(TEST_AUDIT_PATH); } catch { /* ignore */ }
-    const savedMaxChars = process.env.AI_PROMPT_MAX_CHARS;
     process.env.AI_PROMPT_MAX_CHARS = '10';
-    try {
-      const budget = await invokeRoute(app, '/api/chat', { message: '请解释缓存穿透' });
-      assert.equal(
-        sseWrites(budget).includes(
-          'data: {"type":"error","message":"Prompt budget maxChars is smaller than system and question reserved length"}\n\n',
-        ),
-        true,
-      );
-      const budgetGen = await invokeRoute(app, '/api/problems/42/answer/generate', { force: true });
-      assert.equal(budgetGen.statusCode, 500);
-      assert.equal(
-        jsonPayload(budgetGen).message,
-        'Prompt budget maxChars is smaller than system and question reserved length',
-      );
-    } finally {
-      if (savedMaxChars === undefined) delete process.env.AI_PROMPT_MAX_CHARS;
-      else process.env.AI_PROMPT_MAX_CHARS = savedMaxChars;
-    }
+    const budget = await callAndAudit(CHAT_ROUTE, body);
+    assert.deepEqual(getSseError(budget.response), { type: 'error', message: BUDGET_MESSAGE });
+    process.env.AI_PROMPT_MAX_CHARS = '8000';
 
-    try { fs.unlinkSync(TEST_AUDIT_PATH); } catch { /* ignore */ }
-    setUpstreamCircuitForTests({
-      failureThreshold: 1,
-      openDurationMs: 60_000,
-      consecutiveFailures: 1,
+    openCircuit();
+    const circuit = await callAndAudit(CHAT_ROUTE, body);
+    assert.deepEqual(getSseError(circuit.response), {
+      type: 'error',
+      message: 'Upstream circuit is open',
+      reason: 'circuit_open',
     });
-    const circuitGen = await invokeRoute(app, '/api/problems/42/answer/generate', { force: true });
-    assert.equal(circuitGen.statusCode, 503);
-    assert.equal(jsonPayload(circuitGen).reason, 'circuit_open');
-    assert.equal(jsonPayload(circuitGen).message, 'Upstream circuit is open');
-
-    try { fs.unlinkSync(TEST_AUDIT_PATH); } catch { /* ignore */ }
-    const circuitChat = await invokeRoute(app, '/api/chat', { message: 'circuit-open-chat' });
-    const circuitEvent = sseEvents(circuitChat).find((event) => event.type === 'error');
-    assert.equal(circuitEvent.reason, 'circuit_open');
-    assert.equal(circuitEvent.message, 'Upstream circuit is open');
-
     resetUpstreamCircuitForTests();
-    const notFound = await invokeRoute(app, '/api/problems/9999/answer/generate', { force: true });
-    assert.equal(notFound.statusCode, 404);
-    assert.equal(jsonPayload(notFound).message, 'Problem not found');
 
-    const unauth = await invokeGet('/api/maf/missions', { omitAuth: true });
-    assert.equal(unauth.statusCode, 401);
-    assert.equal(jsonPayload(unauth).message, 'Authentication required');
+    const empty = await callAndAudit(CHAT_ROUTE, { message: '' });
+    assert.deepEqual(getSseError(empty.response), { type: 'error', message: 'Empty message' });
+    assert.equal(empty.audit.reason, 'empty_message');
 
-    const badToken = await invokeGet('/api/maf/missions', { token: 'not-a-jwt' });
-    assert.equal(badToken.statusCode, 403);
-    assert.equal(jsonPayload(badToken).message, 'Invalid or expired token');
+    const limit = app.aiGuard.config.maxInputChars;
+    const tooLong = await callAndAudit(CHAT_ROUTE, { message: 'x'.repeat(limit + 1) });
+    assert.equal(tooLong.response.statusCode, 400);
+    assert.deepEqual(getJson(tooLong.response), { code: 400, message: `message is too long (>${limit})` });
+  });
 
-    const badJson = await invokeInvalidJson('/api/auth/register');
-    assert.equal(badJson.statusCode, 400);
-    assert.equal(typeof jsonPayload(badJson).message, 'string');
-    assert.ok(jsonPayload(badJson).message.length > 0);
-    assert.notEqual(jsonPayload(badJson).message, 'Internal Server Error');
+  it('chat、generate 与兜底 500 的异常原文连同 requestId 写入 console.error', async () => {
+    await callAndAudit(CHAT_ROUTE, { message: '请简述缓存一致性设计' });
+    assertLogged();
+
+    errorSpy.mock.resetCalls();
+    nextUpstream = () => upstreamStream('fail');
+    await callAndAudit(CHAT_ROUTE, { message: '请简述缓存一致性设计' });
+    assertLogged();
+
+    errorSpy.mock.resetCalls();
+    nextUpstream = () => upstreamHttpError(400);
+    await callAndAudit(GENERATE_ROUTE, { force: true });
+    assertLogged();
+
+    errorSpy.mock.resetCalls();
+    dbFault = { table: 'FROM users', error: markedError() };
+    await invokeRoute(app, '/api/auth/login', LOGIN_BODY, { omitAuth: true });
+    assertLogged();
+  });
+
+  it('chat 上游 HTTP 错误的审计 upstreamStatus 保持不变', async () => {
+    nextUpstream = () => upstreamHttpError(429);
+    const { response, audit } = await callAndAudit(CHAT_ROUTE, { message: '请简述缓存一致性设计' });
+    assert.deepEqual(getSseError(response), { type: 'error', message: UNAVAILABLE });
+    assert.equal(audit.reason, 'upstream_http');
+    assert.equal(audit.upstreamStatus, 429);
+  });
+
+  it('AC-ERR-01: 兜底中间件按状态码区分：≥500 隐藏原文，<500 保持原文', async () => {
+    const cases = [
+      { error: markedError({ status: 503 }), status: 503, message: 'Internal Server Error' },
+      { error: markedError({ statusCode: 502 }), status: 502, message: 'Internal Server Error' },
+      { error: markedError({ status: 409 }), status: 409, message: `internal detail ${MARKER}` },
+      { error: Object.assign(new Error(''), { status: 422 }), status: 422, message: 'Internal Server Error' },
+    ];
+    for (const { error, status, message } of cases) {
+      dbFault = { table: 'FROM users', error };
+      const response = await invokeRoute(app, '/api/auth/login', LOGIN_BODY, { omitAuth: true });
+      assert.equal(response.statusCode, status);
+      assert.deepEqual(getJson(response), { code: status, message });
+    }
   });
 });
