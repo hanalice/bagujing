@@ -836,6 +836,9 @@ function settleParseRetryUsage({
   };
 }
 
+// S338：chat 外层 SSE 错误与 generate 外层 500 对客户端统一使用的固定文案。
+const AI_UNAVAILABLE_MESSAGE = 'AI service temporarily unavailable';
+
 app.post('/api/problems/:id/answer/generate', authenticateToken, requirePermission('study'), aiGuard.middleware, asyncHandler(async (req, res) => {
   const guardContext = req.aiGuard;
   let finalized = false;
@@ -1234,6 +1237,9 @@ app.post('/api/problems/:id/answer/generate', authenticateToken, requirePermissi
       message: 'success',
     });
   } catch (error) {
+    // S338：异常原文只进服务端日志，不回传客户端。
+    const requestId = res.getHeader('X-Request-Id') || '-';
+    console.error(`[${requestId}]`, error);
     // S337：再试阶段第二次抛错时计入第一次已发生的上游用量，不得当未触达处理。
     if (parseRetryLedger.firstSettled) {
       const retryBill = settleParseRetryUsage({
@@ -1253,7 +1259,7 @@ app.post('/api/problems/:id/answer/generate', authenticateToken, requirePermissi
     } else {
       await finalizeGuard({ status: 'error', reason: 'server_error', upstreamReached, promptTokens });
     }
-    return res.status(500).json({ code: 500, message: error.message });
+    return res.status(500).json({ code: 500, message: AI_UNAVAILABLE_MESSAGE });
   }
 }));
 
@@ -1439,12 +1445,14 @@ app.post('/api/chat', authenticateToken, requirePermission('chat_ai'), aiGuard.m
     sendSSE(res, { type: 'done' });
     return res.end();
   } catch (error) {
-    const isTimeout = error?.message === 'SSE idle timeout';
     const isAborted = abortController.signal.aborted;
     if (upstreamReached && !isCircuitOpenError(error)) {
       getUpstreamCircuit().recordFailure();
     }
     const failure = classifyChatStreamFailure(error, { aborted: isAborted });
+    // S338：异常原文只进服务端日志，不回传客户端。
+    const requestId = res.getHeader('X-Request-Id') || '-';
+    console.error(`[${requestId}]`, error);
     await finalizeGuard({
       status: 'error',
       reason: failure.reason,
@@ -1453,7 +1461,7 @@ app.post('/api/chat', authenticateToken, requirePermission('chat_ai'), aiGuard.m
       upstreamReached,
       promptTokens,
     });
-    const errorMsg = isTimeout ? 'Stream idle timeout' : (error?.message || String(error));
+    const errorMsg = failure.reason === 'sse_idle_timeout' ? 'Stream idle timeout' : AI_UNAVAILABLE_MESSAGE;
     // S336：客户端已断开（socket destroyed）时不得再向已关闭的响应写 SSE。
     if (!res.writableEnded && !res.destroyed) {
       sendSSE(res, { type: 'error', message: errorMsg });
@@ -1472,7 +1480,8 @@ app.use((error, req, res, next) => {
   const status = Number(error?.status || error?.statusCode) || 500;
   return res.status(status).json({
     code: status,
-    message: error?.message || 'Internal Server Error'
+    // S338：5xx 不回传异常原文；<500 保持原文案。
+    message: status >= 500 ? 'Internal Server Error' : (error?.message || 'Internal Server Error')
   });
 });
 
