@@ -871,4 +871,4 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-27 | 周扫描：S340 升为 auto+low（契约已冻）；新增 auto S341（generate 客户端断开中止上游）、S342（解析三字段入库前去掉 script 标签片段），均 risk=high；assist S343（助教 chat fetch URL 对齐 VITE_API_BASE_URL，超本周 auto 限额）；待决表仍空；无逾期待决；S337/S338/S339 保持 auto+todo |
 | 2026-12-29 | S337 旁路待手合：generate 结构化解析再试路径：配额与审计计入两次上游调用，第二次熔断不全额回补（risk=high Draft） |
 | 2026-12-30 | S337 完成：generate 结构化解析再试路径：配额与审计计入两次上游调用，第二次熔断不全额回补（PR #170 已合入） |
-| 2026-12-31 | S338 旁路待手合：AI 路由 5xx 响应与 chat SSE 错误事件不再回传内部异常原文（明确 4xx 文案不变）（risk=high Draft） |
+| 2026-12-30 | S338 旁路待手合：AI 路由 5xx 响应与 chat SSE 错误事件不再回传内部异常原文（明确 4xx 文案不变）（risk=high Draft） |

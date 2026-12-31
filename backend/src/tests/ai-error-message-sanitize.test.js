@@ -1,6 +1,6 @@
 /**
  * S338：AI 路由 5xx 响应、chat SSE 错误事件与全局兜底 5xx 不回传内部异常原文。
- * 验收 ID 对齐 docs/test_cases.md 第 2–4 章。
+ * 验收 ID 对齐 docs/test_cases.md 第 2–4 章及 AC-ERR-01。
  */
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
@@ -373,7 +373,7 @@ describe('S338: 服务端错误不回传内部异常原文', () => {
     assert.equal(audit.upstreamStatus, 429);
   });
 
-  it('兜底中间件按状态码区分：≥500 隐藏原文，<500 保持原文', async () => {
+  it('AC-ERR-01: 兜底中间件按状态码区分：≥500 隐藏原文，<500 保持原文', async () => {
     const cases = [
       { error: markedError({ status: 503 }), status: 503, message: 'Internal Server Error' },
       { error: markedError({ statusCode: 502 }), status: 502, message: 'Internal Server Error' },

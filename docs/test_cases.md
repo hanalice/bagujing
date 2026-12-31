@@ -85,3 +85,9 @@
 | AC-CHAT-11 | 回复生成出错时只看到通用提示 | 已登录用户在助教页发送问题，回复开始前或生成到一半时，上游模型或服务内部意外出错。 | 提示区固定显示 `AI service temporarily unavailable`，页面和这次回复的内容里都找不到上游或内部报错原文。管理员在审计日志里仍能看到该次的具体原因：上游返回错误状态时为 `upstream_http`，其它内部错误为 `server_error`。 |
 | AC-CHAT-12 | 回复长时间没有新内容时提示超时 | 已登录用户在助教页发送问题，等待回复时上游长时间没有输出新内容。 | 提示区显示 `Stream idle timeout`。管理员在审计日志里看到该次原因为 `sse_idle_timeout`。 |
 | AC-CHAT-13 | 提问因已知原因失败时仍说明具体原因 | 已登录用户向助教提问，遇到模型未配置、提示词长度上限不足或上游熔断；或者直接向助教接口提交空问题、超长问题。 | 提示区显示对应原因。未配置模型密钥：`OPENAI_API_KEY is required`；提示词长度上限容不下问题：`Prompt budget maxChars is smaller than system and question reserved length`；上游熔断：`Upstream circuit is open`。直接提交空问题时收到 `Empty message`；提交超过长度上限的问题时收到 HTTP 400，错误提示以 `message is too long` 开头。 |
+
+### 未处理的服务异常
+
+| ID | 用例标题 | 场景 | 预期结果 |
+| :--- | :--- | :--- | :--- |
+| AC-ERR-01 | 未单独说明的服务器错误 | 使用中遇到服务自己没有给出明确说明、并以服务器错误结束的失败。 | 这次失败说明是 `Internal Server Error`。 |
