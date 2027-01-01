@@ -94,7 +94,7 @@ cp frontend/.env.example frontend/.env.production
 | `AI_DEFAULT_CLIENT_ID` | 否 | `web` | 默认客户端标识 |
 | `AI_ALLOWED_ORIGINS` | 否 | `https://your-domain.com:*` | 允许访问 AI 接口的前端 Origin 白名单 |
 | `AI_CLIENT_CREDENTIALS` | **是** | `web:strong_secret_token` | 客户端签名通信凭据，需与前端 `VITE_AI_CLIENT_SECRET` 保持一致 |
-| `AI_JWT_SECRET` | 否 | 随机强字符串 | AI 防护网关内部 JWT 签名密钥 |
+| `AI_JWT_SECRET` | 否 | （常规部署无需配置） | 服务端以 `JWT_SECRET` 注入 Guard；换票 JWT 与登录票同用 `JWT_SECRET` 签发和校验。`AI_JWT_SECRET` 仅在单独调用 `createAiGuard` 且未注入密钥时才会读取，常规部署无需配置 |
 | `AI_MAX_INPUT_CHARS` | 否 | `1200` | 单次输入最大字符数 |
 | `AI_MAX_COMPLETION_TOKENS` | 否 | `800` | 模型单次回复最大 Token 数 |
 | `AI_UPSTREAM_TIMEOUT_MS` | 否 | `30000` | 上游大模型 API 响应超时（毫秒） |
