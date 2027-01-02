@@ -80,7 +80,7 @@ cp frontend/.env.example frontend/.env.production
 | 配置项 | 必填 | 默认值 / 示例 | 说明 |
 | :--- | :---: | :--- | :--- |
 | `PORT` | 否 | `3000` | 后端服务内部监听端口 |
-| `JWT_SECRET` | 否 | 随机强字符串 | 用户身份认证 Token 密钥（生产强烈建议修改） |
+| `JWT_SECRET` | **是** | 随机强字符串 | 用户身份认证 Token 密钥。生产须配置非空且非仓库占位值（`bagujing-secret-2026`、`CHANGE_ME_JWT_SECRET`），否则进程拒绝启动。非生产未配置时回落代码默认值并告警 |
 | `ENABLE_SQLITE` | 否 | `true` | 是否启用 SQLite 本地数据库 |
 | `SQLITE_DB` | 否 | `./db/bagujing.dev.sqlite3` | SQLite 数据库文件路径（相对 backend 目录） |
 | `REDIS_URL` | 否 | `redis://localhost:6379` | Redis 连接地址（用于分布式限流与缓存） |
@@ -93,7 +93,7 @@ cp frontend/.env.example frontend/.env.production
 | `AI_REQUIRE_SIGNED_HEADERS` | **是** | `true` | 生产强制 HMAC。PM2 的 `env` 与 `env_production` 已写入 `true`（B32）。代码未设该变量时仍回退 `false`，不要改 `ai-guard.js` 的 `?? 'false'` |
 | `AI_DEFAULT_CLIENT_ID` | 否 | `web` | 默认客户端标识 |
 | `AI_ALLOWED_ORIGINS` | 否 | `https://your-domain.com:*` | 允许访问 AI 接口的前端 Origin 白名单 |
-| `AI_CLIENT_CREDENTIALS` | **是** | `web:strong_secret_token` | 客户端签名通信凭据，需与前端 `VITE_AI_CLIENT_SECRET` 保持一致 |
+| `AI_CLIENT_CREDENTIALS` | **是** | `web:strong_secret_token` | 客户端签名通信凭据，需与前端 `VITE_AI_CLIENT_SECRET` 保持一致。生产须为非占位值（不得仍为 `web:change_me` 或 `web:CHANGE_ME_CLIENT_SECRET`），否则进程拒绝启动。非生产未配置时回落代码默认值并告警 |
 | `AI_JWT_SECRET` | 否 | （常规部署无需配置） | 服务端以 `JWT_SECRET` 注入 Guard；换票 JWT 与登录票同用 `JWT_SECRET` 签发和校验。`AI_JWT_SECRET` 仅在单独调用 `createAiGuard` 且未注入密钥时才会读取，常规部署无需配置 |
 | `AI_MAX_INPUT_CHARS` | 否 | `1200` | 单次输入最大字符数 |
 | `AI_MAX_COMPLETION_TOKENS` | 否 | `800` | 模型单次回复最大 Token 数 |
