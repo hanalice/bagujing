@@ -167,8 +167,8 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | S335 | fix | scan | auto | done | 260 | high | 题目解析页非答案 v-html 字段消毒与答案区 ALLOWED_TAGS/ATTR 对齐 |
 | S336 | fix | scan | auto | done | 270 | high | chat 客户端中途断开时中止上游流（断开判定改挂响应 close，审计记 client_abort） |
 | S337 | fix | scan | auto | done | 280 | high | generate 结构化解析再试路径：配额与审计计入两次上游调用，第二次熔断不全额回补 |
-| S338 | fix | scan | auto | waiting_ack | 290 | high | AI 路由 5xx 响应与 chat SSE 错误事件不再回传内部异常原文（明确 4xx 文案不变） |
-| S340 | fix | scan | auto | todo | 300 | low | 文档对齐：`AI_JWT_SECRET` 在服务端进程内不生效（换票票与登录票同用 `JWT_SECRET`），部署文档 §3 与 example 说明改为如实 |
+| S338 | fix | scan | auto | done | 290 | high | AI 路由 5xx 响应与 chat SSE 错误事件不再回传内部异常原文（明确 4xx 文案不变） |
+| S340 | fix | scan | auto | done | 300 | low | 文档对齐：`AI_JWT_SECRET` 在服务端进程内不生效（换票票与登录票同用 `JWT_SECRET`），部署文档 §3 与 example 说明改为如实 |
 | S339 | fix | scan | auto | todo | 310 | high | 生产未配置或仍为仓库占位值的 `JWT_SECRET` / `AI_CLIENT_CREDENTIALS` 时拒绝启动；非生产只告警 |
 | S341 | fix | scan | auto | todo | 320 | high | generate 客户端中途断开时中止上游调用（断开判定挂响应 close，审计记 client_abort） |
 | S342 | fix | scan | auto | todo | 330 | high | 解析三字段入库前服务端去掉 script 标签片段，保留 Markdown 原文形态 |
@@ -872,3 +872,5 @@ ID 规则：`[A-Z][0-9]+`（如 `A81`、`C41`、周扫描新号 `S1`）。周扫
 | 2026-12-29 | S337 旁路待手合：generate 结构化解析再试路径：配额与审计计入两次上游调用，第二次熔断不全额回补（risk=high Draft） |
 | 2026-12-30 | S337 完成：generate 结构化解析再试路径：配额与审计计入两次上游调用，第二次熔断不全额回补（PR #170 已合入） |
 | 2026-12-30 | S338 旁路待手合：AI 路由 5xx 响应与 chat SSE 错误事件不再回传内部异常原文（明确 4xx 文案不变）（risk=high Draft） |
+| 2027-01-01 | S338 完成：AI 路由 5xx 响应与 chat SSE 错误事件不再回传内部异常原文（明确 4xx 文案不变）（PR #172 已合入） |
+| 2027-01-01 | S340 完成：文档对齐：`AI_JWT_SECRET` 在服务端进程内不生效（换票票与登录票同用 `JWT_SECRET`），部署文档 §3 与 example 说明改为如实 |

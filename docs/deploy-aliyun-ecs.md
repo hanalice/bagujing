@@ -88,8 +88,7 @@ ssh -i ./devask-ecs-deploy deploy@<ECS公网IP> "whoami && node -v && pm2 -v"
 1. 在 ECS 上生成随机强密钥并编辑 `/var/lib/bagujing/.env.production`：
 
 ```bash
-# 生成 3 组随机强密钥（分别用于 JWT_SECRET、AI_JWT_SECRET、AI_CLIENT_CREDENTIALS / VITE_AI_CLIENT_SECRET）
-openssl rand -hex 32
+# 生成 2 组随机强密钥（分别用于 JWT_SECRET、AI_CLIENT_CREDENTIALS / VITE_AI_CLIENT_SECRET）。服务端以 JWT_SECRET 注入 Guard，换票 JWT 与登录票同用 JWT_SECRET 签发和校验；AI_JWT_SECRET 仅在单独调用 createAiGuard 且未注入密钥时才会读取，常规部署无需配置
 openssl rand -hex 32
 openssl rand -hex 32
 
