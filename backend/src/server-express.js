@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import 'dotenv/config';
 import { createAiGuard, extractUpstreamUsage, readStreamChunkWithTimeout } from './security/ai-guard.js';
+import { enforceBootSecrets } from './boot-secrets.js';
 import fs from 'node:fs/promises';
 import Redis from 'ioredis';
 import { SystemMessage, HumanMessage, AIMessage } from "@langchain/core/messages";
@@ -1504,17 +1505,20 @@ export {
 
 // 启动服务（单测通过 BAGUJING_SKIP_LISTEN=1 跳过 listen，便于离线挂载 /api/chat）
 if (process.env.BAGUJING_SKIP_LISTEN !== '1') {
-  app.listen(PORT, async () => {
-    console.log(`[BOOT][PID:${process.pid}] Express server running at http://localhost:${PORT}`);
-    try {
-      await getSqlitePool();
-      console.log(`[BOOT][PID:${process.pid}] Database pool initialized successfully.`);
-      // 通知 PM2 服务已就绪，从而完成 zero-downtime 启动
-      if (process.send) {
-        process.send('ready');
+  // S339：listen 前校验密钥；生产不合格则退出。SKIP_LISTEN 导入不走本分支。
+  if (enforceBootSecrets()) {
+    app.listen(PORT, async () => {
+      console.log(`[BOOT][PID:${process.pid}] Express server running at http://localhost:${PORT}`);
+      try {
+        await getSqlitePool();
+        console.log(`[BOOT][PID:${process.pid}] Database pool initialized successfully.`);
+        // 通知 PM2 服务已就绪，从而完成 zero-downtime 启动
+        if (process.send) {
+          process.send('ready');
+        }
+      } catch (err) {
+        console.error(`[BOOT][PID:${process.pid}] Failed to initialize database pool:`, err.message);
       }
-    } catch (err) {
-      console.error(`[BOOT][PID:${process.pid}] Failed to initialize database pool:`, err.message);
-    }
-  });
+    });
+  }
 }

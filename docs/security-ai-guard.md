@@ -185,6 +185,7 @@ sha256Hex(`${method}:${path}:${JSON.stringify(body)}`)
 - 强制验签：`AI_REQUIRE_SIGNED_HEADERS`（代码默认 `false`；未设则不强制验签；为 `true` 时有登录会话也验签，见 **B31**）
 - 允许来源：`AI_ALLOWED_ORIGINS`
 - 客户端凭证：`AI_CLIENT_CREDENTIALS`
+- 启动密钥：`NODE_ENV=production` 时，`JWT_SECRET` 或 `AI_CLIENT_CREDENTIALS` 未配置、去空白为空、或仍为仓库占位值，进程在 listen 前打印不含密钥原文的 error 并非零退出。非生产同样检查，但只告警，并继续沿用现有回落默认值。本项不校验 `AI_JWT_SECRET`
 - **配额限额源**（现状）：全局 `AI_GLOBAL_DAILY_TOKEN_LIMIT` / `AI_GLOBAL_DAILY_REQUEST_LIMIT`，按 client 的 `AI_DAILY_TOKEN_LIMIT_PER_CLIENT` / `AI_DAILY_REQUEST_LIMIT_PER_CLIENT`；可选 `ai_clients.daily_token_limit` / `daily_request_limit`。有 Redis 时日计数走 `q:` 键（**S13**）；无 Redis 时进程内 Map；有 `dbPool` 时 SQL 汇总仍在。**没有**从 `users` / `roles` 表下发或按 User > Role > Global 覆盖 Token 上限；月配额未落地
 - 输入/输出限制：`AI_MAX_INPUT_CHARS`、`AI_MAX_COMPLETION_TOKENS`
 - 超时：`AI_UPSTREAM_TIMEOUT_MS`、`AI_SSE_IDLE_TIMEOUT_MS`
@@ -210,6 +211,7 @@ sha256Hex(`${method}:${path}:${JSON.stringify(body)}`)
 
 1. 先在后端配置真实凭证：
    - `AI_CLIENT_CREDENTIALS=web:<strong_token>`
+   - 生产还须配置非占位的 `JWT_SECRET`。任一项缺失或仍为仓库占位值时，生产进程拒绝启动；非生产只告警。
 2. 前端配置同一组客户端信息：
    - `VITE_AI_CLIENT_ID=web`
    - `VITE_AI_CLIENT_SECRET=<strong_token>`
